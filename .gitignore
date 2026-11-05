@@ -1,0 +1,10 @@
+node_modules/
+*.log
+*.aux
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.vsix
+.DS_Store

@@ -1,0 +1,19 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Install TeX (minimal, enough for the integration tests)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-base texlive-latex-recommended texlive-fonts-recommended texlive-xetex
+      - name: Extension copies are in sync
+        run: node scripts/sync-extension.js --check
+      - name: Syntax check
+        run: for f in $(git ls-files '*.js'); do node --check "$f"; done
+      - name: Tests
+        run: npm test

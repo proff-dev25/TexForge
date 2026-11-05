@@ -1,0 +1,1 @@
+{ "name": "Resume / CV (simple)", "description": "A compact one-page resume with sections for experience, education and skills.", "main": "main.tex", "engine": "pdflatex", "tags": ["resume", "cv"] }

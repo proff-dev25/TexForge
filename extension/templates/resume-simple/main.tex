@@ -1,0 +1,45 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\titleformat{\section}{\large\bfseries}{}{0em}{}[\titlerule]
+\titlespacing*{\section}{0pt}{10pt}{6pt}
+\setlist[itemize]{leftmargin=1.2em, itemsep=1pt, topsep=2pt}
+
+\newcommand{\role}[4]{%
+  \textbf{#1} \hfill #3\\
+  \textit{#2} \hfill \textit{#4}\vspace{2pt}}
+
+\begin{document}
+
+\begin{center}
+  {\Huge\bfseries Your Name}\\[4pt]
+  City, Country \,|\, \href{mailto:you@example.com}{you@example.com} \,|\, \href{https://github.com/yourname}{github.com/yourname}
+\end{center}
+
+\section{Experience}
+\role{Job Title}{Company}{2024 -- Present}{City}
+\begin{itemize}
+  \item Describe an achievement with a number.
+  \item Describe another achievement.
+\end{itemize}
+
+\section{Education}
+\role{B.Sc. in Computer Science}{University}{2020 -- 2024}{City}
+
+\section{Skills}
+\textbf{Languages:} JavaScript, TypeScript, SQL\\
+\textbf{Tools:} Git, Docker, Linux
+
+\section{Projects}
+\textbf{Project name} -- one line describing what it does and why it matters.
+
+\end{document}

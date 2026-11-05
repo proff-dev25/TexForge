@@ -1,0 +1,53 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{cite}
+
+\begin{document}
+
+\title{Paper Title in Title Case}
+
+\author{
+  \IEEEauthorblockN{First Author}
+  \IEEEauthorblockA{Department, University\\
+  City, Country\\
+  email@example.com}
+  \and
+  \IEEEauthorblockN{Second Author}
+  \IEEEauthorblockA{Department, University\\
+  City, Country\\
+  email@example.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Summarise the problem, the approach and the main result in a few sentences.
+\end{abstract}
+
+\begin{IEEEkeywords}
+keyword one, keyword two, keyword three
+\end{IEEEkeywords}
+
+\section{Introduction}
+Conference papers use two columns. Cite related work with \cite{lamport1994}.
+
+\section{Approach}
+Describe the approach. Equations are numbered:
+\begin{equation}
+  y = f(x) + \epsilon
+\end{equation}
+
+\section{Evaluation}
+Report results.
+
+\section{Conclusion}
+Conclude.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

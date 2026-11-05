@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TexForge documentation</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font: 16px/1.6 system-ui, sans-serif; display: flex; min-height: 100vh; }
+    nav { width: 230px; padding: 20px; border-right: 1px solid #8884; flex-shrink: 0; }
+    nav h1 { font-size: 18px; margin: 0 0 12px; }
+    nav a { display: block; padding: 4px 0; text-decoration: none; color: #0b5fff; }
+    main { padding: 24px 32px; max-width: 860px; flex: 1; overflow-x: auto; }
+    pre { background: #8881; padding: 12px; overflow-x: auto; border-radius: 6px; }
+    code { background: #8881; padding: 1px 4px; border-radius: 4px; }
+    pre code { background: none; padding: 0; }
+    table { border-collapse: collapse; } th, td { border: 1px solid #8886; padding: 4px 8px; text-align: left; }
+    @media (max-width: 700px) { body { flex-direction: column; } nav { width: auto; border-right: 0; border-bottom: 1px solid #8884; } }
+  </style>
+</head>
+<body>
+  <nav>
+    <h1>TexForge docs</h1>
+    <a href="#getting-started">Getting started</a>
+    <a href="#web-ui">Web UI</a>
+    <a href="#cli">CLI</a>
+    <a href="#vscode-extension">VS Code extension</a>
+    <a href="#docker-deploy">Self-hosting</a>
+    <a href="#templates">Templates</a>
+    <a href="#configuration">Configuration</a>
+    <a href="#api">HTTP API</a>
+    <a href="#security">Security</a>
+    <a href="#troubleshooting">Troubleshooting</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#roadmap">Roadmap</a>
+  </nav>
+  <main id="content">Loading...</main>
+  <!-- Static docs page for GitHub Pages: renders the Markdown files in this folder. Needs internet for marked.js. -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script>
+    async function show() {
+      const page = (location.hash || '#getting-started').slice(1).replace(/[^a-z-]/g, '');
+      const el = document.getElementById('content');
+      try {
+        const res = await fetch(page + '.md');
+        if (!res.ok) throw new Error(res.status);
+        const md = await res.text();
+        el.innerHTML = window.marked ? window.marked.parse(md) : '';
+        if (!window.marked) el.textContent = md;
+        el.querySelectorAll('a[href$=".md"]').forEach((a) => { a.href = '#' + a.getAttribute('href').replace(/\.md.*$/, ''); });
+      } catch (e) {
+        el.textContent = 'Could not load ' + page + '.md. Open the Markdown files in this folder directly.';
+      }
+    }
+    window.addEventListener('hashchange', show);
+    show();
+  </script>
+</body>
+</html>

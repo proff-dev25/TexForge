@@ -1,0 +1,1 @@
+{ "name": "Thesis / book", "description": "A book-style thesis with front matter, chapters and a biblatex (biber) bibliography.", "main": "main.tex", "engine": "pdflatex", "tags": ["thesis", "book", "biblatex"] }

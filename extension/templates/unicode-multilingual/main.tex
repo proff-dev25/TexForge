@@ -1,0 +1,28 @@
+% !TEX program = xelatex
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage[hidelinks]{hyperref}
+
+% Latin text. Change to any font installed on the machine.
+\setmainfont{Latin Modern Roman}
+
+% Bangla. Requires the "Noto Serif Bengali" font; fall back to another
+% Bengali font by editing the name below (see docs/templates.md).
+\newfontfamily\bangla[Script=Bengali]{Noto Serif Bengali}
+
+\title{Multilingual Document}
+\author{Your Name}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{English}
+This file is compiled with XeLaTeX, which can use any font installed on the system.
+
+\section{বাংলা}
+{\bangla এটি একটি বাংলা অনুচ্ছেদের উদাহরণ। আপনি এখানে বাংলা এবং ইংরেজি একসাথে লিখতে পারেন।}
+
+\end{document}

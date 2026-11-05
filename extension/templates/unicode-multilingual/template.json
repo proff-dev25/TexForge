@@ -1,0 +1,1 @@
+{ "name": "Unicode / multilingual (XeLaTeX)", "description": "XeLaTeX document with system fonts, including a Bangla sample. Needs Noto fonts installed (the Docker image has them).", "main": "main.tex", "engine": "xelatex", "tags": ["xelatex", "unicode", "bangla", "fonts"] }

@@ -1,0 +1,50 @@
+\documentclass[aspectratio=169]{beamer}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+
+\title{Presentation Title}
+\subtitle{Optional subtitle}
+\author{Your Name}
+\institute{Your Institution}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+\section{Motivation}
+\begin{frame}{Why this matters}
+  \begin{itemize}
+    \item<1-> First point appears first
+    \item<2-> Second point appears next
+    \item<3-> Third point appears last
+  \end{itemize}
+\end{frame}
+
+\section{Results}
+\begin{frame}{Two columns}
+  \begin{columns}
+    \column{0.5\textwidth}
+      Text on the left.
+    \column{0.5\textwidth}
+      \begin{block}{A block}
+        Text on the right.
+      \end{block}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Thank you}
+  \centering
+  Questions?
+\end{frame}
+
+\end{document}

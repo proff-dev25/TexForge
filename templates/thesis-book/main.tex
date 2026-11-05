@@ -1,0 +1,41 @@
+\documentclass[12pt,a4paper,twoside]{book}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm,bindingoffset=0.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{setspace}
+\usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\usepackage[hidelinks]{hyperref}
+
+\addbibresource{references.bib}
+\onehalfspacing
+
+\title{Thesis Title}
+\author{Your Name}
+\date{\today}
+
+\begin{document}
+
+\frontmatter
+\maketitle
+
+\chapter*{Abstract}
+Write your abstract here.
+
+\chapter*{Acknowledgements}
+Thank the people who helped you.
+
+\tableofcontents
+
+\mainmatter
+\input{chapters/introduction}
+\input{chapters/literature}
+
+\backmatter
+\printbibliography[heading=bibintoc]
+
+\end{document}

@@ -1,0 +1,30 @@
+# docker compose up -d   ->   http://localhost:3000
+services:
+  texforge:
+    build: .
+    image: texforge:latest
+    ports:
+      - "3000:3000"            # use "127.0.0.1:3000:3000" to keep it private to this machine
+    environment:
+      # TEXFORGE_TOKEN: "change-me"            # require a token for the API and UI
+      # TEXFORGE_ALLOW_SHELL_ESCAPE: "0"       # 1 enables minted/pythontex. Trusted users only!
+      # TEXFORGE_ENGINES: "pdflatex,xelatex"   # drop lualatex on public servers (see docs/security.md)
+      # TEXFORGE_TEMPLATES_DIR: /templates     # use together with the ./my-templates volume below
+      TEXFORGE_COMPILE_TIMEOUT_S: "120"
+      TEXFORGE_MAX_CONCURRENT: "2"
+    # --- hardening and resource limits (adjust to your machine) ---
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g
+    volumes:
+      - texforge-cache:/home/texforge/cache       # font and package caches persist here
+      # - ./my-templates:/templates:ro            # add your own templates (see docs/templates.md)
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    cpus: 2.0
+    pids_limit: 512
+    restart: unless-stopped
+volumes:
+  texforge-cache:

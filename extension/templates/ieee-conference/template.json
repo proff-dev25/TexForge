@@ -1,0 +1,1 @@
+{ "name": "IEEE conference paper", "description": "Two-column IEEE conference format using the IEEEtran class (included in full TeX Live).", "main": "main.tex", "engine": "pdflatex", "tags": ["ieee", "conference", "two-column"] }

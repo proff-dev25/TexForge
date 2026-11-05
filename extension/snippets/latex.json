@@ -1,0 +1,57 @@
+{
+  "Figure": {
+    "prefix": "fig",
+    "body": ["\\begin{figure}[ht]", "  \\centering", "  \\includegraphics[width=${1:0.8}\\linewidth]{${2:file}}", "  \\caption{${3:Caption}}", "  \\label{fig:${4:label}}", "\\end{figure}"],
+    "description": "Figure with caption and label"
+  },
+  "Table": {
+    "prefix": "tab",
+    "body": ["\\begin{table}[ht]", "  \\centering", "  \\caption{${1:Caption}}", "  \\label{tab:${2:label}}", "  \\begin{tabular}{${3:lcc}}", "    \\toprule", "    ${4:A} & ${5:B} & ${6:C} \\\\\\\\", "    \\midrule", "    $0", "    \\bottomrule", "  \\end{tabular}", "\\end{table}"],
+    "description": "Table using booktabs (add \\usepackage{booktabs})"
+  },
+  "Equation": {
+    "prefix": "eq",
+    "body": ["\\begin{equation}", "  ${1:E = mc^2}", "  \\label{eq:${2:label}}", "\\end{equation}"],
+    "description": "Numbered equation"
+  },
+  "Align": {
+    "prefix": "align",
+    "body": ["\\begin{align}", "  ${1:a} &= ${2:b} \\\\\\\\", "  ${3:c} &= ${4:d}", "\\end{align}"],
+    "description": "Aligned equations (amsmath)"
+  },
+  "Itemize": {
+    "prefix": "itemize",
+    "body": ["\\begin{itemize}", "  \\item ${1:First}", "  \\item ${2:Second}", "\\end{itemize}"],
+    "description": "Bullet list"
+  },
+  "Enumerate": {
+    "prefix": "enum",
+    "body": ["\\begin{enumerate}", "  \\item ${1:First}", "  \\item ${2:Second}", "\\end{enumerate}"],
+    "description": "Numbered list"
+  },
+  "Beamer frame": {
+    "prefix": "frame",
+    "body": ["\\begin{frame}{${1:Title}}", "  $0", "\\end{frame}"],
+    "description": "Beamer slide"
+  },
+  "Section": {
+    "prefix": "sec",
+    "body": ["\\section{${1:Title}}", "\\label{sec:${2:label}}", "$0"],
+    "description": "Section with label"
+  },
+  "Code listing": {
+    "prefix": "lst",
+    "body": ["\\begin{lstlisting}[language=${1:Python}, caption={${2:Caption}}]", "$0", "\\end{lstlisting}"],
+    "description": "Code listing (add \\usepackage{listings})"
+  },
+  "Citation": {
+    "prefix": "cite",
+    "body": "\\cite{${1:key}}",
+    "description": "Citation"
+  },
+  "Reference": {
+    "prefix": "ref",
+    "body": "\\ref{${1:label}}",
+    "description": "Cross reference"
+  }
+}

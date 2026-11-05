@@ -1,0 +1,57 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\title{Your Article Title}
+\author{Your Name\\ Your Institution}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Write a short summary of your work here.
+\end{abstract}
+
+\section{Introduction}
+LaTeX is a document preparation system~\cite{lamport1994}. Edit this file, press \textbf{Compile}, and your PDF updates.
+
+\section{Method}
+Equations are numbered automatically:
+\begin{equation}
+  E = mc^2 \label{eq:energy}
+\end{equation}
+Equation~\ref{eq:energy} is the famous mass--energy relation.
+
+\section{Results}
+Tables look best with \texttt{booktabs}:
+\begin{table}[ht]
+  \centering
+  \caption{A small example table.}
+  \begin{tabular}{lcc}
+    \toprule
+    Method & Accuracy & Time (s) \\
+    \midrule
+    Baseline & 0.81 & 12 \\
+    Ours     & 0.89 & 14 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+To add a picture, upload \texttt{figure.png} and use
+\verb|\includegraphics[width=0.6\linewidth]{figure.png}|.
+
+\section{Conclusion}
+Summarise your findings.
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\end{document}

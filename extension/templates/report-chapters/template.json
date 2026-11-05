@@ -1,0 +1,1 @@
+{ "name": "Report (chapters)", "description": "A multi-file report with a table of contents and one file per chapter.", "main": "main.tex", "engine": "pdflatex", "tags": ["report", "multi-file"] }
