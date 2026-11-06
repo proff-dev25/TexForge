@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const core = require('./lib/core');
+const { RemoteManager } = require('./remote');
 
 let output;
 let diagnostics;
@@ -14,6 +15,7 @@ let compiling = false;
 let pdfOpenedThisSession = false;
 let localAvailable = null; // cached latexmk availability
 let saveTimer;
+let remote = null;
 
 const cfg = () => vscode.workspace.getConfiguration('texforge');
 
@@ -109,7 +111,7 @@ function publishDiagnostics(result, target) {
   for (const d of result.diagnostics) {
     if (d.severity === 'info') continue;
     const rel = d.file || target.main;
-    const uri = vscode.Uri.file(path.join(target.root, ...rel.split('/')));
+    const uri = target.uriFor ? target.uriFor(rel) : vscode.Uri.file(path.join(target.root, ...rel.split('/')));
     const line = Math.max(0, (d.line || 1) - 1);
     const text = d.hint ? `${d.message}\n\nHint: ${d.hint}` : d.message;
     const diag = new vscode.Diagnostic(
@@ -167,11 +169,40 @@ async function compileOnServer(target, shellEscape) {
   return result;
 }
 
+async function compileRemoteProject(rp) {
+  compiling = true;
+  setStatus('busy', 'Compiling...');
+  output.clear();
+  log(`[${new Date().toLocaleTimeString()}] Server compile of the shared project "${rp.name}"`);
+  try {
+    await vscode.workspace.saveAll(false);
+    const result = await remote.compile(rp);
+    publishDiagnostics(result, { main: result.main, uriFor: (rel) => remote.uriFor(rp, rel) });
+    log(result.log || '');
+    const errors = result.diagnostics.filter((d) => d.severity === 'error').length;
+    const warnings = result.diagnostics.filter((d) => d.severity === 'warning').length;
+    if (result.ok) setStatus('ok', `PDF ready${warnings ? ` (${warnings} warn)` : ''}`);
+    else {
+      setStatus('error', `${errors} error${errors === 1 ? '' : 's'}`);
+      vscode.commands.executeCommand('workbench.actions.view.problems');
+    }
+    if (result.hasPdf && result.pdfPath) await openPdf(result.pdfPath);
+  } catch (e) {
+    setStatus('error', 'Failed');
+    log(`Error: ${e.message}`);
+    vscode.window.showErrorMessage(`TexForge: ${e.message}`);
+  } finally {
+    compiling = false;
+  }
+}
+
 async function compile() {
   if (compiling) {
     vscode.window.showInformationMessage('TexForge: a compile is already running.');
     return;
   }
+  const rp = remote ? await remote.currentAsync().catch(() => null) : null;
+  if (rp) { await compileRemoteProject(rp); return; }
   const target = await resolveTarget();
   if (!target) return;
   let mode;
@@ -305,6 +336,8 @@ function activate(context) {
   diagnostics = vscode.languages.createDiagnosticCollection('texforge');
   statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   setStatus('idle', 'TeX');
+  remote = new RemoteManager(context, { openPdf: (p, o) => openPdf(p, o), log });
+  remote.register(context);
 
   context.subscriptions.push(
     output, diagnostics, statusItem,

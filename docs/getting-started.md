@@ -1,39 +1,33 @@
 # Getting started
 
-Pick the path that matches you.
+## 1. Start the server
 
-| I want to... | Do this |
-|--------------|---------|
-| Try it in a browser | [Run the server](#1-run-the-server) and open http://localhost:3000 |
-| Write in VS Code | Run the server (or install TeX Live), then [install the extension](vscode-extension.md) |
-| Compile from a terminal or CI | Use the [CLI](cli.md) |
-| Host it for others | [Self-host with Docker](docker-deploy.md) |
-
-## 1. Run the server
-
-**Docker (recommended, includes full TeX Live):**
+**Docker (recommended):**
 ```bash
+node scripts/setup-env.js
 docker compose up -d --build
 ```
 Open http://localhost:3000.
 
-**Without Docker** (needs Node 18+ and TeX Live):
+**Without Docker** (needs Node 22+ and TeX Live):
 ```bash
-npm start
+TEXFORGE_AUTH=off npm start     # just you, no sign-in
+npm start                       # accounts and sharing
 ```
+Data (accounts, projects) is stored in `./data` (`/data` in Docker). Back that folder up.
 
-## 2. Your first document
+## 2. Create your account
+Open the page, choose **Create account**. The first account is the administrator. In single-user mode (`TEXFORGE_AUTH=off`) you are signed in automatically as `local`.
 
-1. The editor opens with a starter article. Press **Compile** (or `Ctrl/Cmd + Enter`).
-2. The PDF appears on the right. Errors appear in the **Problems** tab; click one to jump to the line.
-3. Click **Templates** to start from a thesis, IEEE paper, slides, resume or multilingual document.
+## 3. Your first project
+**New project** -> blank, a template (article, IEEE paper, thesis, slides, resume, multilingual), or **Upload .zip** to import a project or a journal template. Press **Compile** (`Ctrl/Cmd + Enter`). The PDF appears on the right; errors appear under **Problems**.
 
-## 3. Bring your own template
+## 4. Work together
+Click **Share**. Add a person by username, or create a link and send it. They sign in, open the link, and join. Everyone sees the same files; typing is merged live and each person's cursor is shown. Anyone can compile; everyone sees the new PDF. See [accounts-and-sharing.md](accounts-and-sharing.md) and [collaboration.md](collaboration.md).
 
-Click **Upload** and choose a `.zip`, a folder or files. TexForge detects the main `.tex` file and the engine automatically. Missing a package? On the Docker image almost every CTAN package is already installed; if a template ships its own `.cls`/`.sty` files, they work because they sit next to your `.tex`.
+## 5. Your editor of choice
+- **VS Code:** [vscode-extension.md](vscode-extension.md). Open the shared project as a folder and edit live.
+- **Terminal / any editor:** `texforge clone`, edit with anything, `texforge push`, `texforge compile --remote`. See [cli.md](cli.md).
 
-See [templates.md](templates.md).
-
-## 4. Keep your work
-
-The web UI autosaves in your browser (IndexedDB). Use **Download .zip** to export the whole project. Nothing is stored on the server after a job expires (default 15 minutes).
+## 6. Keep your work
+Projects live on the server. **Download .zip** (web) or `texforge clone` (CLI) gives you a full copy any time.

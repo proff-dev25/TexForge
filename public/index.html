@@ -3,101 +3,136 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TexForge - free LaTeX editor</title>
+  <title>TexForge - free collaborative LaTeX</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b5fff'/%3E%3Ctext x='16' y='23' font-size='20' font-family='serif' font-weight='bold' text-anchor='middle' fill='white'%3ET%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">Tex<span>Forge</span></div>
-    <input id="projectName" class="project-name" value="Untitled project" aria-label="Project name" spellcheck="false">
-    <div class="spacer"></div>
-    <button id="btnTemplates" class="btn">Templates</button>
-    <button id="btnUpload" class="btn" title="Upload files, a folder, or a .zip (any LaTeX template)">Upload</button>
-    <button id="btnDownload" class="btn">Download .zip</button>
-    <label class="field">Engine
-      <select id="engine">
-        <option value="auto">Auto</option>
-        <option value="pdflatex">pdfLaTeX</option>
-        <option value="xelatex">XeLaTeX</option>
-        <option value="lualatex">LuaLaTeX</option>
-      </select>
-    </label>
-    <label class="field">Main file
-      <select id="mainFile"><option value="">Auto-detect</option></select>
-    </label>
-    <label class="field check" id="shellEscapeWrap" hidden title="Allows \write18 (minted, pythontex). Enabled by the server operator.">
-      <input type="checkbox" id="shellEscape"> shell-escape
-    </label>
-    <button id="btnCompile" class="btn primary" title="Ctrl/Cmd + Enter">Compile</button>
-  </header>
-
-  <main class="layout" id="layout">
-    <aside class="sidebar">
-      <div class="side-head">
-        <span>Files</span>
-        <button id="btnNewFile" class="icon-btn" title="New file">+</button>
+  <!-- ============ sign in ============ -->
+  <section id="authView" class="center-view" hidden>
+    <div class="card auth-card">
+      <div class="brand big">Tex<span>Forge</span></div>
+      <p class="muted">Free LaTeX for everyone. Write together, compile without limits.</p>
+      <div class="tabs auth-tabs">
+        <button class="tab active" data-auth="login">Sign in</button>
+        <button class="tab" data-auth="register" id="registerTab">Create account</button>
       </div>
-      <ul id="fileList" class="file-list"></ul>
-      <p class="hint" id="dropHint">Drop files, folders or a .zip anywhere to add them.</p>
-    </aside>
+      <input id="authUser" class="text-input" placeholder="Username" autocomplete="username" spellcheck="false">
+      <input id="authPass" class="text-input" type="password" placeholder="Password (8+ characters)" autocomplete="current-password">
+      <button id="authSubmit" class="btn primary wide">Sign in</button>
+      <p id="authError" class="error-text" hidden></p>
+      <p id="joinNote" class="muted" hidden>Sign in to join the shared project.</p>
+    </div>
+  </section>
 
-    <section class="editor-pane">
-      <div class="pane-head"><span id="activeName">-</span><span id="saveState" class="muted"></span></div>
-      <div id="editorHost" class="editor-host"></div>
-      <div id="binaryView" class="binary-view" hidden></div>
-    </section>
+  <!-- ============ projects ============ -->
+  <section id="dashView" hidden>
+    <header class="topbar">
+      <div class="brand">Tex<span>Forge</span></div>
+      <div class="spacer"></div>
+      <input id="joinInput" class="text-input join-input" placeholder="Paste a share link to join a project" spellcheck="false">
+      <button id="btnJoin" class="btn">Join</button>
+      <button id="btnNewProject" class="btn primary">New project</button>
+      <span id="userBadge" class="user-badge"></span>
+      <button id="btnLogout" class="btn">Sign out</button>
+    </header>
+    <main class="dash">
+      <h1>Your projects</h1>
+      <div id="projectGrid" class="project-grid"></div>
+      <p id="projectEmpty" class="muted" hidden>No projects yet. Create one, or start from a template.</p>
+    </main>
+  </section>
 
-    <section class="output-pane">
-      <div class="tabs" role="tablist">
-        <button class="tab active" data-tab="pdf" role="tab">PDF</button>
-        <button class="tab" data-tab="problems" role="tab">Problems <span id="problemCount" class="badge" hidden>0</span></button>
-        <button class="tab" data-tab="log" role="tab">Log</button>
-        <div class="spacer"></div>
-        <a id="pdfDownload" class="btn small" href="#" download hidden>Download PDF</a>
-        <a id="pdfOpen" class="btn small" href="#" target="_blank" rel="noopener" hidden>Open</a>
-      </div>
-      <div class="tab-body" id="tab-pdf">
-        <div id="pdfEmpty" class="empty">Press <b>Compile</b> to build your PDF.</div>
-        <iframe id="pdfFrame" title="PDF preview" hidden></iframe>
-      </div>
-      <div class="tab-body" id="tab-problems" hidden><ul id="problemList" class="problem-list"></ul></div>
-      <div class="tab-body" id="tab-log" hidden><pre id="logView" class="log-view"></pre></div>
-    </section>
-  </main>
-
-  <footer class="statusbar"><span id="status">Loading...</span><span class="spacer"></span><span id="serverInfo" class="muted"></span></footer>
+  <!-- ============ editor ============ -->
+  <section id="editorView" class="editor-root" hidden>
+    <header class="topbar">
+      <button id="btnBack" class="btn" title="Back to projects">&larr;</button>
+      <div class="brand">Tex<span>Forge</span></div>
+      <span id="projectTitle" class="project-title"></span>
+      <span id="roleBadge" class="badge-role"></span>
+      <div class="spacer"></div>
+      <div id="presence" class="presence" title="People in this project"></div>
+      <button id="btnShare" class="btn">Share</button>
+      <button id="btnUpload" class="btn" title="Upload files, a folder, or a .zip (any LaTeX template)">Upload</button>
+      <button id="btnDownload" class="btn">Download .zip</button>
+      <label class="field">Engine
+        <select id="engine">
+          <option value="auto">Auto</option><option value="pdflatex">pdfLaTeX</option>
+          <option value="xelatex">XeLaTeX</option><option value="lualatex">LuaLaTeX</option>
+        </select>
+      </label>
+      <label class="field">Main file <select id="mainFile"><option value="">Auto-detect</option></select></label>
+      <button id="btnCompile" class="btn primary" title="Ctrl/Cmd + Enter">Compile</button>
+    </header>
+    <main class="layout">
+      <aside class="sidebar">
+        <div class="side-head"><span>Files</span><button id="btnNewFile" class="icon-btn" title="New file">+</button></div>
+        <ul id="fileList" class="file-list"></ul>
+        <p class="hint">Drop files, folders or a .zip anywhere to add them.</p>
+      </aside>
+      <section class="editor-pane">
+        <div class="pane-head"><span id="activeName">-</span><span id="saveState" class="muted"></span></div>
+        <div id="editorHost" class="editor-host"></div>
+        <div id="binaryView" class="binary-view" hidden></div>
+      </section>
+      <section class="output-pane">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="pdf" role="tab">PDF</button>
+          <button class="tab" data-tab="problems" role="tab">Problems <span id="problemCount" class="badge" hidden>0</span></button>
+          <button class="tab" data-tab="log" role="tab">Log</button>
+          <div class="spacer"></div>
+          <a id="pdfDownload" class="btn small" href="#" hidden>Download PDF</a>
+          <a id="pdfOpen" class="btn small" href="#" target="_blank" rel="noopener" hidden>Open</a>
+        </div>
+        <div class="tab-body" id="tab-pdf">
+          <div id="pdfEmpty" class="empty">Press <b>Compile</b> to build your PDF.</div>
+          <iframe id="pdfFrame" title="PDF preview" hidden></iframe>
+        </div>
+        <div class="tab-body" id="tab-problems" hidden><ul id="problemList" class="problem-list"></ul></div>
+        <div class="tab-body" id="tab-log" hidden><pre id="logView" class="log-view"></pre></div>
+      </section>
+    </main>
+    <footer class="statusbar"><span id="status">Ready</span><span class="spacer"></span><span id="connState" class="muted"></span></footer>
+  </section>
 
   <input type="file" id="fileInput" multiple hidden>
   <input type="file" id="folderInput" webkitdirectory hidden>
   <input type="file" id="zipInput" accept=".zip,application/zip" hidden>
-
   <div id="uploadMenu" class="menu" hidden>
-    <button data-pick="files">Files...</button>
-    <button data-pick="folder">Folder...</button>
-    <button data-pick="zip">.zip project or template...</button>
+    <button data-pick="files">Files...</button><button data-pick="folder">Folder...</button><button data-pick="zip">.zip project or template...</button>
   </div>
 
-  <dialog id="templateDialog" class="dialog">
-    <div class="dialog-head"><h2>Start from a template</h2><button class="icon-btn" data-close>&times;</button></div>
-    <p class="muted">Choosing a template replaces the current project. Need a different one? Use <b>Upload</b> to bring any template (.zip) - everything is supported.</p>
+  <dialog id="newDialog" class="dialog">
+    <div class="dialog-head"><h2>New project</h2><button class="icon-btn" data-close>&times;</button></div>
+    <input id="newName" class="text-input" placeholder="Project name" spellcheck="false">
+    <div class="dialog-actions left">
+      <button id="newBlank" class="btn primary">Blank project</button>
+      <button id="newZip" class="btn">Upload .zip...</button>
+    </div>
+    <h3>Or start from a template</h3>
     <div id="templateGrid" class="template-grid"></div>
   </dialog>
 
-  <dialog id="tokenDialog" class="dialog narrow">
-    <div class="dialog-head"><h2>Access token</h2><button class="icon-btn" data-close>&times;</button></div>
-    <p class="muted">This server requires a token.</p>
-    <input id="tokenInput" type="password" class="text-input" placeholder="Token" autocomplete="off">
-    <div class="dialog-actions"><button id="tokenSave" class="btn primary">Save</button></div>
+  <dialog id="shareDialog" class="dialog">
+    <div class="dialog-head"><h2>Share project</h2><button class="icon-btn" data-close>&times;</button></div>
+    <h3>People with access</h3>
+    <ul id="memberList" class="member-list"></ul>
+    <div id="ownerTools">
+      <div class="row">
+        <input id="inviteUser" class="text-input" placeholder="Add by username" spellcheck="false">
+        <select id="inviteRole"><option value="editor">Can edit</option><option value="viewer">Can view</option></select>
+        <button id="btnInvite" class="btn">Add</button>
+      </div>
+      <h3>Share links</h3>
+      <p class="muted">Anyone with a link who signs in joins with the role below. Revoke a link to stop it working.</p>
+      <div class="row"><button class="btn" data-link="editor">New edit link</button><button class="btn" data-link="viewer">New view link</button></div>
+      <ul id="linkList" class="member-list"></ul>
+    </div>
   </dialog>
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/stex/stex.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="ot.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,30 +1,42 @@
-# docker compose up -d   ->   http://localhost:3000
+# Recommended setup: every compile runs in its own locked-down container.
+#
+#   node scripts/setup-env.js        # once: writes .env (host path of ./data, docker group id)
+#   docker compose up -d --build     # then open http://localhost:3000
+#
+# The first user to sign up becomes the administrator.
 services:
+  compiler-image:                    # only builds the compiler image; exits immediately
+    build:
+      context: .
+      dockerfile: Dockerfile.compiler
+    image: texforge-compiler:latest
+    entrypoint: ["true"]
+    restart: "no"
+
   texforge:
     build: .
     image: texforge:latest
+    depends_on:
+      compiler-image:
+        condition: service_completed_successfully
     ports:
-      - "3000:3000"            # use "127.0.0.1:3000:3000" to keep it private to this machine
+      - "${TEXFORGE_PORT:-3000}:3000"     # use "127.0.0.1:3000:3000" to keep it private to this machine
     environment:
-      # TEXFORGE_TOKEN: "change-me"            # require a token for the API and UI
-      # TEXFORGE_ALLOW_SHELL_ESCAPE: "0"       # 1 enables minted/pythontex. Trusted users only!
-      # TEXFORGE_ENGINES: "pdflatex,xelatex"   # drop lualatex on public servers (see docs/security.md)
-      # TEXFORGE_TEMPLATES_DIR: /templates     # use together with the ./my-templates volume below
-      TEXFORGE_COMPILE_TIMEOUT_S: "120"
-      TEXFORGE_MAX_CONCURRENT: "2"
-    # --- hardening and resource limits (adjust to your machine) ---
-    read_only: true
-    tmpfs:
-      - /tmp:size=2g
+      TEXFORGE_COMPILER: docker
+      TEXFORGE_HOST_DATA_DIR: ${TEXFORGE_HOST_DATA_DIR:?run "node scripts/setup-env.js" first}
+      # TEXFORGE_SIGNUP: closed            # only existing users can invite people (first user is still created)
+      # TEXFORGE_COOKIE_SECURE: "1"        # set when serving over HTTPS
+      # TEXFORGE_TRUST_PROXY: "1"          # set behind a reverse proxy you trust
+      # Limits protect the host from runaway documents. 0 means unlimited where noted.
+      TEXFORGE_COMPILE_TIMEOUT_S: "600"    # 0 = never stop a compile
+      # TEXFORGE_DOCKER_MEMORY: 4g         # per compile; empty = no limit
+      # TEXFORGE_DOCKER_CPUS: "2"          # per compile; 0 = no limit
+      # TEXFORGE_MAX_CONCURRENT: "4"       # compiles running at once (default: CPU count - 1)
     volumes:
-      - texforge-cache:/home/texforge/cache       # font and package caches persist here
-      # - ./my-templates:/templates:ro            # add your own templates (see docs/templates.md)
-    cap_drop: [ALL]
+      - ./data:/data
+      - /var/run/docker.sock:/var/run/docker.sock   # lets TexForge start compiler containers (see docs/security.md)
+    group_add:
+      - "${DOCKER_GID:-0}"
     security_opt:
       - no-new-privileges:true
-    mem_limit: 4g
-    cpus: 2.0
-    pids_limit: 512
     restart: unless-stopped
-volumes:
-  texforge-cache:

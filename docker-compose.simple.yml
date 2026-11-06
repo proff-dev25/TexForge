@@ -1,0 +1,24 @@
+# Single container, no Docker socket. Compiles use the restricted safety flags (no shell-escape / latexmkrc).
+#   docker compose -f docker-compose.simple.yml up -d --build
+services:
+  texforge:
+    build:
+      context: .
+      dockerfile: Dockerfile.allinone
+    image: texforge:allinone
+    ports:
+      - "${TEXFORGE_PORT:-3000}:3000"
+    environment:
+      TEXFORGE_COMPILER: local
+      # TEXFORGE_ENGINES: "pdflatex,xelatex"    # drop lualatex on servers open to strangers (docs/security.md)
+      TEXFORGE_COMPILE_TIMEOUT_S: "600"
+    volumes:
+      - texforge-data:/data
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    pids_limit: 1024
+    restart: unless-stopped
+volumes:
+  texforge-data:

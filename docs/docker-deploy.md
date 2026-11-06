@@ -1,30 +1,40 @@
 # Self-hosting with Docker
 
-## One command
+## How it is built
+- **`texforge`** (this repo's `Dockerfile`): the web server. Small Node image. Stores accounts and projects in `/data`.
+- **`texforge-compiler`** (`Dockerfile.compiler`): full TeX Live + fonts. Not a service: the server starts one **throw-away container per compile**, with no network, all capabilities dropped, a read-only root filesystem and only that project's folder mounted. That is why shell-escape, `minted`, LuaLaTeX and `latexmkrc` are safe to allow.
+
+## Setup
 ```bash
+node scripts/setup-env.js          # writes .env with the absolute host path of ./data and the docker group id
 docker compose up -d --build
 ```
-Opens on port 3000. The image is based on `texlive/texlive:latest` (full TeX Live) and adds Node.js and Noto fonts (including Bangla).
+Open http://localhost:3000. The first sign-up becomes the administrator.
+
+Why the setup script? The server asks Docker to start compiler containers, and Docker needs the **host** path of the project folder. `.env` carries it (`TEXFORGE_HOST_DATA_DIR`). On Windows (Docker Desktop) paths like `C:\Users\you\texforge\data` are handled.
 
 ### Image options
 ```bash
-docker build --build-arg WITH_CJK=1 -t texforge .      # add Chinese/Japanese/Korean fonts (large)
-docker build --build-arg WITH_MINTED=0 -t texforge .   # skip Pygments (needed by minted)
+docker compose build --build-arg WITH_CJK=1 compiler-image    # add CJK fonts (large)
+docker compose build --build-arg WITH_MINTED=0 compiler-image  # skip Pygments
 ```
 
-## Run it for yourself (laptop or home server)
-Bind to localhost so only you can reach it:
-```yaml
-ports:
-  - "127.0.0.1:3000:3000"
-```
+## What gets stored where
+| Path | Content |
+|------|---------|
+| `data/users.json`, `data/sessions.json` | accounts (hashed passwords) and login tokens |
+| `data/projects/<id>/files/` | the project's files |
+| `data/projects/<id>/compile/` | build folder (kept so later compiles are fast) |
+Back up `data/`.
 
-## Run it for a class, lab or team
-1. Put it behind HTTPS (see below).
-2. Require a token: `TEXFORGE_TOKEN=a-long-random-string`.
-3. Keep the resource limits in `docker-compose.yml` (`mem_limit`, `cpus`, `pids_limit`, 2 GB `tmpfs`).
-4. Choose concurrency to match your CPU: `TEXFORGE_MAX_CONCURRENT=2` (more jobs wait in a queue, up to `TEXFORGE_MAX_QUEUE`).
-5. Read [security.md](security.md).
+## The Docker socket
+The server mounts `/var/run/docker.sock` so it can start compiler containers. Anyone who can run commands inside the **server** container can control Docker on the host. User documents never run there: they run only inside the compiler containers. Keep the server image up to date, put it behind HTTPS, and read [security.md](security.md). If you cannot accept this, use the single-container variant below.
+
+## Single container, no socket
+```bash
+docker compose -f docker-compose.simple.yml up -d --build
+```
+TeX Live and the server share one container. Compiles run with the restricted flags (no shell-escape, no `latexmkrc`, paranoid file access). `minted` will not work there.
 
 ## HTTPS with Caddy (example)
 ```
@@ -32,25 +42,15 @@ latex.example.org {
     reverse_proxy texforge:3000
 }
 ```
-Add `TEXFORGE_TRUST_PROXY=1` so rate limits use the real client IP. Only enable that when the proxy is trusted and sets `X-Forwarded-For`.
+Set `TEXFORGE_COOKIE_SECURE=1` and `TEXFORGE_TRUST_PROXY=1`. WebSockets (`/ws`) pass through Caddy and nginx (`proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`).
 
-## Add your own templates
-```yaml
-environment:
-  TEXFORGE_TEMPLATES_DIR: /templates
-volumes:
-  - ./my-templates:/templates:ro
-```
-See [templates.md](templates.md).
+## Sizing
+Each compile uses CPU and memory while it runs. `TEXFORGE_MAX_CONCURRENT` (default: CPUs - 1) bounds simultaneous compiles; extra requests wait in a fair queue (one running compile per person at a time). Optionally cap each compile: `TEXFORGE_DOCKER_MEMORY=4g`, `TEXFORGE_DOCKER_CPUS=2`. A rough guide: 1 CPU and 1-2 GB RAM per concurrent compile; more for TikZ, pgfplots or large books.
 
-## Health check and logs
-- `GET /api/health` returns `{"ok":true}`; the image has a Docker `HEALTHCHECK`.
-- Compile events are logged as JSON lines (time, ip, engine, file count, ok, ms). File contents are never logged.
-
-## Updating
-```bash
-git pull && docker compose up -d --build
-```
+## Health, logs, updating
+- `GET /api/health` -> `{"ok":true}`; the image has a `HEALTHCHECK`.
+- Compile events are logged as JSON lines (time, project, user, engine, ok, ms). File contents are never logged.
+- Update: `git pull && docker compose up -d --build`.
 
 ## Without Docker
-Install TeX Live and Node 18+, then `npm start`. Use a dedicated unprivileged user and a process supervisor such as systemd; the Docker hardening flags above have no equivalent unless you configure them yourself.
+Install Node 22+ and TeX Live, run `npm start`. Use `TEXFORGE_COMPILER=local` (default) and read [security.md](security.md) for what that mode does and does not protect.

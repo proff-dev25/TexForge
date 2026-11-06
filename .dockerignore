@@ -2,5 +2,8 @@
 node_modules
 extension
 test
+data
+.env
 *.pdf
 *.zip
+public/vendor

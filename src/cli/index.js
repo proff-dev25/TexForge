@@ -3,7 +3,9 @@
 
 const fs = require('node:fs');
 const fsp = fs.promises;
+const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const core = require('../core');
 
 const HELP = `TexForge ${core.VERSION} - free, open-source LaTeX tooling
@@ -11,12 +13,26 @@ const HELP = `TexForge ${core.VERSION} - free, open-source LaTeX tooling
 Usage: texforge <command> [options]
 
 Commands:
-  compile [dir]        Compile a project (local latexmk, or a TexForge server with --server)
-  new <template> [dir] Create a project from a template
+  compile [dir]        Compile a folder (local latexmk, or a TexForge server with --server)
+  new <template> [dir] Create a local project from a template
   templates            List available templates
   clean [dir]          Remove build artefacts (local only)
   doctor               Check which TeX tools are installed
-  serve                Start the web UI + compile server
+  serve                Start the web UI + collaboration server
+
+Accounts and shared projects (talk to a TexForge server):
+  register | login     Create an account / sign in   (--server URL --username NAME)
+  logout | whoami      Forget the saved login / show who you are
+  projects             List your projects
+  projects new <name>  Create a project (--template ID)
+  projects rm <id>     Delete a project you own
+  projects share <id>  Create a share link (--role editor|viewer)
+  projects invite <id> <username>   Add a person (--role editor|viewer)
+  clone <id> [dir]     Download a project into a folder
+  pull [dir]           Fetch changes from the server into the folder
+  push [dir]           Upload your local changes (--prune also deletes removed files)
+  compile --remote     Compile the cloned project on the server (or --project <id>)
+
   help | version
 
 compile options:
@@ -43,7 +59,7 @@ Exit codes: 0 success, 1 LaTeX errors, 2 usage or infrastructure problem.
 function parseArgs(argv) {
   const flags = {};
   const positional = [];
-  const booleans = new Set(['json', 'log', 'force', 'shell-escape', 'help', 'version']);
+  const booleans = new Set(['json', 'log', 'force', 'shell-escape', 'help', 'version', 'remote', 'prune', 'no-push']);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a.startsWith('--')) {
@@ -64,14 +80,32 @@ function parseArgs(argv) {
 
 class UsageError extends Error {}
 
-function authHeaders(flags) {
-  const token = flags.token || process.env.TEXFORGE_TOKEN;
-  return token ? { Authorization: `Bearer ${token}` } : {};
+// ---------- saved logins ----------
+function credsFile() {
+  const base = process.env.TEXFORGE_CONFIG_DIR || (process.platform === 'win32' ? path.join(process.env.APPDATA || os.homedir(), 'texforge') : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'texforge'));
+  return path.join(base, 'credentials.json');
+}
+function readCreds() {
+  try { return JSON.parse(fs.readFileSync(credsFile(), 'utf8')); } catch { return { default: '', servers: {} }; }
+}
+function writeCreds(c) {
+  fs.mkdirSync(path.dirname(credsFile()), { recursive: true });
+  fs.writeFileSync(credsFile(), JSON.stringify(c, null, 2), { mode: 0o600 });
 }
 
-function serverUrl(flags) {
+/** Server named on the command line or in the environment (never the saved default). */
+function explicitServer(flags) {
   const url = flags.server || process.env.TEXFORGE_SERVER;
   return url ? url.replace(/\/+$/, '') : '';
+}
+/** Server to use for account/project commands: explicit, then the folder's link, then the saved default. */
+function serverUrl(flags) {
+  const url = explicitServer(flags) || flags._linkServer || readCreds().default;
+  return url ? url.replace(/\/+$/, '') : '';
+}
+function authHeaders(flags) {
+  const token = flags.token || process.env.TEXFORGE_TOKEN || (readCreds().servers[serverUrl(flags)] || {}).token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 async function api(flags, route, options = {}) {
@@ -109,6 +143,7 @@ function printDiagnostics(result) {
 }
 
 async function cmdCompile(positional, flags) {
+  if (flags.remote || flags.project) return cmdCompileRemote(positional, flags);
   const dir = path.resolve(positional[0] || '.');
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UsageError(`Not a directory: ${dir}`);
   let main = flags.main;
@@ -128,7 +163,7 @@ async function cmdCompile(positional, flags) {
 
   let result;
   let pdfBytes = null;
-  if (serverUrl(flags)) {
+  if (explicitServer(flags)) {
     console.error(`Compiling ${main} with ${engine} on ${serverUrl(flags)} ...`);
     const res = await api(flags, '/api/compile', {
       method: 'POST',
@@ -168,8 +203,214 @@ async function cmdCompile(positional, flags) {
   return result.ok ? 0 : 1;
 }
 
+// ---------- accounts and shared projects ----------
+const LINK_FILE = '.texforge.json';
+const sha = (buf) => crypto.createHash('sha1').update(buf).digest('hex');
+
+function readLink(dir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, LINK_FILE), 'utf8')); } catch { return null; }
+}
+function useLink(flags, dir) {
+  const link = readLink(dir);
+  if (link) flags._linkServer = link.server;
+  return link;
+}
+async function promptHidden(question) {
+  if (!process.stdin.isTTY) {
+    const rl = require('node:readline').createInterface({ input: process.stdin });
+    return new Promise((resolve) => { rl.question('', (a) => { rl.close(); resolve(a); }); });
+  }
+  process.stdout.write(question);
+  return new Promise((resolve) => {
+    let value = '';
+    process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.setEncoding('utf8');
+    const onData = (ch) => {
+      for (const c of ch) {
+        if (c === '\r' || c === '\n') { process.stdin.setRawMode(false); process.stdin.pause(); process.stdin.off('data', onData); process.stdout.write('\n'); resolve(value); return; }
+        if (c === '\u0003') process.exit(130);
+        if (c === '\u007f') value = value.slice(0, -1); else value += c;
+      }
+    };
+    process.stdin.on('data', onData);
+  });
+}
+async function promptLine(question) {
+  const rl = require('node:readline').createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => rl.question(question, (a) => { rl.close(); resolve(a); }));
+}
+
+async function cmdAuth(kind, flags) {
+  const url = serverUrl(flags);
+  if (!url) throw new UsageError('Use --server <url> (for example --server http://localhost:3000).');
+  const username = flags.username || await promptLine('Username: ');
+  const password = flags.password || process.env.TEXFORGE_PASSWORD || await promptHidden('Password: ');
+  const res = await api({ ...flags, token: '' , server: url }, `/api/auth/${kind}`, { method: 'POST', body: JSON.stringify({ username, password, kind: 'pat', label: `cli@${os.hostname()}` }) });
+  const data = await res.json();
+  const creds = readCreds();
+  creds.servers = creds.servers || {};
+  creds.servers[url] = { token: data.token, user: data.user.username };
+  creds.default = url;
+  writeCreds(creds);
+  console.log(`Signed in to ${url} as ${data.user.username}.`);
+  return 0;
+}
+async function cmdLogout(flags) {
+  const url = serverUrl(flags);
+  const creds = readCreds();
+  const rec = creds.servers && creds.servers[url];
+  if (rec) {
+    try { await api(flags, '/api/auth/logout', { method: 'POST', body: '{}' }); } catch { /* token may already be invalid */ }
+    delete creds.servers[url];
+    if (creds.default === url) creds.default = Object.keys(creds.servers)[0] || '';
+    writeCreds(creds);
+  }
+  console.log('Signed out.');
+  return 0;
+}
+async function cmdWhoami(flags) {
+  const data = await (await api(flags, '/api/auth/status')).json();
+  console.log(data.user ? `${data.user.username} on ${serverUrl(flags)}` : 'Not signed in.');
+  return data.user ? 0 : 1;
+}
+
+async function cmdProjects(positional, flags) {
+  const [sub = 'list', a, b] = positional;
+  if (sub === 'list') {
+    const list = await (await api(flags, '/api/projects')).json();
+    if (!list.length) console.log('No projects yet. Create one with: texforge projects new "My paper"');
+    for (const p of list) console.log(`${p.id}  ${p.role.padEnd(6)}  ${p.name}`);
+    return 0;
+  }
+  if (sub === 'new') {
+    if (!a) throw new UsageError('Usage: texforge projects new <name> [--template id]');
+    const p = await (await api(flags, '/api/projects', { method: 'POST', body: JSON.stringify({ name: a, template: flags.template }) })).json();
+    console.log(`Created ${p.name} (${p.id}). Download it with: texforge clone ${p.id}`);
+    return 0;
+  }
+  if (sub === 'rm') {
+    if (!a) throw new UsageError('Usage: texforge projects rm <id>');
+    await api(flags, `/api/projects/${a}`, { method: 'DELETE' });
+    console.log('Deleted.');
+    return 0;
+  }
+  if (sub === 'share') {
+    if (!a) throw new UsageError('Usage: texforge projects share <id> [--role editor|viewer]');
+    const r = await (await api(flags, `/api/projects/${a}/share`, { method: 'POST', body: JSON.stringify({ role: flags.role || 'editor' }) })).json();
+    console.log(`${serverUrl(flags)}/#join=${r.token}`);
+    return 0;
+  }
+  if (sub === 'invite') {
+    if (!a || !b) throw new UsageError('Usage: texforge projects invite <id> <username> [--role editor|viewer]');
+    await api(flags, `/api/projects/${a}/members`, { method: 'POST', body: JSON.stringify({ username: b, role: flags.role || 'editor' }) });
+    console.log(`Added ${b}.`);
+    return 0;
+  }
+  throw new UsageError(`Unknown projects command: ${sub}`);
+}
+
+async function writeRemoteFiles(dir, entries, link, { onlyChanged, force }) {
+  const written = []; const skipped = [];
+  for (const e of entries) {
+    const target = path.join(dir, ...core.sanitizeRelativePath(e.path).split('/'));
+    const bytes = core.decodeEntry(e);
+    const remoteHash = sha(bytes);
+    if (onlyChanged && fs.existsSync(target)) {
+      const localHash = sha(fs.readFileSync(target));
+      if (localHash === remoteHash) { link.files[e.path] = remoteHash; continue; }
+      if (!force && localHash !== link.files[e.path]) { skipped.push(e.path); continue; } // edited locally: do not overwrite
+    }
+    await fsp.mkdir(path.dirname(target), { recursive: true });
+    await fsp.writeFile(target, bytes);
+    link.files[e.path] = remoteHash;
+    written.push(e.path);
+  }
+  return { written, skipped };
+}
+
+async function cmdClone(positional, flags) {
+  const [id, dirArg] = positional;
+  if (!id) throw new UsageError('Usage: texforge clone <project-id> [dir]');
+  const exp = await (await api(flags, `/api/projects/${id}/export`)).json();
+  const dir = path.resolve(dirArg || exp.name.replace(/[^\w.-]+/g, '_'));
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length && !flags.force) throw new UsageError(`Directory is not empty: ${dir} (use --force)`);
+  await fsp.mkdir(dir, { recursive: true });
+  const link = { server: serverUrl(flags), project: id, name: exp.name, files: {} };
+  await writeRemoteFiles(dir, exp.files, link, { onlyChanged: false, force: true });
+  await fsp.writeFile(path.join(dir, LINK_FILE), JSON.stringify(link, null, 2));
+  console.log(`Cloned "${exp.name}" (${exp.files.length} files) into ${dir}`);
+  return 0;
+}
+
+async function cmdPull(positional, flags) {
+  const dir = path.resolve(positional[0] || '.');
+  const link = useLink(flags, dir);
+  if (!link) throw new UsageError(`${dir} is not a cloned project (no ${LINK_FILE}).`);
+  const exp = await (await api(flags, `/api/projects/${link.project}/export`)).json();
+  const { written, skipped } = await writeRemoteFiles(dir, exp.files, link, { onlyChanged: true, force: Boolean(flags.force) });
+  await fsp.writeFile(path.join(dir, LINK_FILE), JSON.stringify(link, null, 2));
+  console.log(`Updated ${written.length} file(s).`);
+  if (skipped.length) console.log(`Not overwritten because you changed them locally (push them, or use --force to take the server version):\n  ${skipped.join('\n  ')}`);
+  return 0;
+}
+
+async function cmdPush(positional, flags) {
+  const dir = path.resolve(positional[0] || '.');
+  const link = useLink(flags, dir);
+  if (!link) throw new UsageError(`${dir} is not a cloned project (no ${LINK_FILE}).`);
+  const local = await core.collectProjectFiles(dir);
+  let uploaded = 0;
+  const present = new Set();
+  for (const e of local) {
+    present.add(e.path);
+    const h = sha(core.decodeEntry(e));
+    if (link.files[e.path] === h) continue;
+    await api(flags, `/api/projects/${link.project}/file`, { method: 'PUT', body: JSON.stringify(e) });
+    link.files[e.path] = h;
+    uploaded += 1;
+  }
+  let removed = 0;
+  if (flags.prune) {
+    for (const rel of Object.keys(link.files)) {
+      if (present.has(rel)) continue;
+      await api(flags, `/api/projects/${link.project}/file?path=${encodeURIComponent(rel)}`, { method: 'DELETE' });
+      delete link.files[rel];
+      removed += 1;
+    }
+  }
+  await fsp.writeFile(path.join(dir, LINK_FILE), JSON.stringify(link, null, 2));
+  console.log(`Uploaded ${uploaded} file(s)${flags.prune ? `, removed ${removed}` : ''}.`);
+  return 0;
+}
+
+async function cmdCompileRemote(positional, flags) {
+  const dir = path.resolve(positional[0] || '.');
+  const link = useLink(flags, dir);
+  const id = flags.project || (link && link.project);
+  if (!id) throw new UsageError('Use --project <id>, or run inside a folder created by "texforge clone".');
+  if (link && !flags.project && !flags['no-push']) await cmdPush([dir], flags); // compile what is on disk
+  const body = { main: flags.main, engine: flags.engine && flags.engine !== 'auto' ? flags.engine : undefined };
+  console.error(`Compiling project ${id} on ${serverUrl(flags)} ...`);
+  const result = await (await api(flags, `/api/projects/${id}/compile`, { method: 'POST', body: JSON.stringify(body) })).json();
+  let out = null;
+  if (result.pdfUrl) {
+    const pdf = Buffer.from(await (await api(flags, result.pdfUrl)).arrayBuffer());
+    out = path.resolve(flags.out || path.join(dir, result.main.replace(/\.[^./]+$/, '.pdf')));
+    await fsp.mkdir(path.dirname(out), { recursive: true });
+    await fsp.writeFile(out, pdf);
+  }
+  if (flags.json) {
+    const { log, ...rest } = result;
+    console.log(JSON.stringify({ ...rest, ...(flags.log ? { log } : {}), pdf: out }, null, 2));
+  } else {
+    if (flags.log) console.log(result.log);
+    printDiagnostics(result);
+    console.log(out ? `PDF: ${out}  (${result.durationMs} ms)` : 'No PDF was produced.');
+  }
+  return result.ok ? 0 : 1;
+}
+
 async function cmdTemplates(flags) {
-  const list = serverUrl(flags) ? await (await api(flags, '/api/templates')).json() : await core.listTemplates();
+  const list = explicitServer(flags) ? await (await api(flags, '/api/templates')).json() : await core.listTemplates();
   const width = Math.max(...list.map((t) => t.id.length), 4);
   for (const t of list) console.log(`${t.id.padEnd(width)}  ${t.engine.padEnd(8)}  ${t.name} - ${t.description}`);
   return 0;
@@ -180,7 +421,7 @@ async function cmdNew(positional, flags) {
   if (!id) throw new UsageError('Usage: texforge new <template> [dir]   (see: texforge templates)');
   const dir = path.resolve(dirArg || id);
   let meta;
-  if (serverUrl(flags)) {
+  if (explicitServer(flags)) {
     const tpl = await (await api(flags, `/api/templates/${encodeURIComponent(id)}`)).json();
     if (fs.existsSync(dir) && fs.readdirSync(dir).length && !flags.force) throw new UsageError(`Directory is not empty: ${dir} (use --force)`);
     await core.writeEntries(dir, core.validateEntries(tpl.files));
@@ -247,6 +488,14 @@ async function main(argv) {
     case 'clean': return cmdClean(rest);
     case 'doctor': return cmdDoctor();
     case 'serve': return cmdServe(flags);
+    case 'register': return cmdAuth('register', flags);
+    case 'login': return cmdAuth('login', flags);
+    case 'logout': return cmdLogout(flags);
+    case 'whoami': return cmdWhoami(flags);
+    case 'projects': return cmdProjects(rest, flags);
+    case 'clone': return cmdClone(rest, flags);
+    case 'pull': return cmdPull(rest, flags);
+    case 'push': return cmdPush(rest, flags);
     default: throw new UsageError(`Unknown command: ${command}\n\n${HELP}`);
   }
 }

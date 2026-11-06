@@ -9,15 +9,16 @@ cd texforge
 npm test                 # no npm install needed: TexForge has zero runtime dependencies
 npm start                # http://localhost:3000
 ```
-You need Node 18+ and, for the compile tests, `latexmk` (TeX Live). Tests that need TeX are skipped if it is missing.
+You need Node 22+ (the tests use the built-in WebSocket client) and, for the compile tests, `latexmk` (TeX Live). Tests that need TeX are skipped if it is missing.
 
 ## Layout
 | Path | What lives there |
 |------|------------------|
 | `src/core` | Shared logic: compile, log parser, templates, safe paths. Used by the server, CLI **and** VS Code extension |
-| `src/server` | HTTP API + static UI hosting |
+| `src/server` | HTTP API, accounts, projects, live collaboration (WebSocket + OT), compile runner |
 | `src/cli` | `texforge` command |
 | `public` | Web UI (plain JS, no build step) |
+| `test` | Unit, integration and fake-browser/fake-VS-Code tests |
 | `extension` | VS Code extension (`lib/core` and `templates` are copies: run `npm run sync:extension`) |
 | `templates` | Built-in templates (`template.json` + files) |
 

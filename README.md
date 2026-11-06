@@ -1,70 +1,85 @@
 # TexForge
 
-**Free, open-source LaTeX for everyone.** A web editor, a command-line tool and a VS Code extension that all share one compiler core. No account, no compile-time quota, no paywalled packages: you run it, so the limits are yours.
+**Free, open-source, collaborative LaTeX.** Write together in real time, compile without artificial limits, and use any template. A web editor, a command-line tool and a VS Code extension share one server and one compiler core. You run it, so the limits are yours.
 
-- **Web UI**: edit, upload any template (`.zip`, folder or files), compile, preview the PDF, click an error to jump to the line.
-- **CLI**: `texforge compile` locally or against a server, `texforge new` from a template.
-- **VS Code extension**: compile on save, errors in the Problems panel, templates, snippets.
-- **Full TeX Live** in the Docker image: pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, Biber, and the whole package tree, so templates "just work".
-- **Zero runtime dependencies**: Node.js only. Nothing to `npm install`.
+| | |
+|---|---|
+| **Accounts and sharing** | Sign up, create projects, invite people by username or share a link (edit or view-only). |
+| **Real-time co-editing** | Several people type in the same file at once, in the browser or in VS Code. Colored cursors show who is where. |
+| **Compile without the usual restrictions** | Every compile runs in its own throw-away Docker container with no network: `minted`, shell-escape, LuaLaTeX and `latexmkrc` all work. Default time limit is 10 minutes; set it to `0` for none. No file-size or project-size caps by default. |
+| **Any template** | Upload a `.zip`, a folder or loose files. The main file and engine are detected automatically. Full TeX Live is included. |
+| **Web, CLI, VS Code** | Every feature is in all three. Open a shared project as a normal VS Code folder and edit it live. |
+| **Clear errors** | Errors link to the exact line, with a plain-English hint. |
+| **Zero npm dependencies** | Node.js and Docker are all you need. |
 
-> Every feature exists in the web UI, the CLI and the extension. That is the project's **parity rule**.
-
-## Quick start (Docker, recommended)
+## Quick start (Docker)
 
 ```bash
 git clone <this repo> texforge && cd texforge
-docker compose up -d --build
-# open http://localhost:3000
+node scripts/setup-env.js          # once: writes .env (host path of ./data, docker group)
+docker compose up -d --build       # first build downloads TeX Live (several GB)
 ```
 
-The first build downloads TeX Live (several GB). After that it starts in seconds.
+Open **http://localhost:3000** and create an account. The first account becomes the administrator.
+
+Prefer one container and no Docker socket? `docker compose -f docker-compose.simple.yml up -d --build` (compiles then use restricted safety flags; see [Security](docs/security.md)).
 
 ## Quick start (no Docker)
 
-You need Node 18+ and TeX Live (`latexmk`, `pdflatex`).
+You need Node 22+ and TeX Live (`latexmk`).
 
 ```bash
-npm start                       # web UI at http://localhost:3000
-node src/cli/index.js doctor    # check your TeX install
+TEXFORGE_AUTH=off npm start        # single-user mode, no sign-in: http://localhost:3000
+# or with accounts:
+npm start
 ```
 
-## Use the CLI
+## Use it from the terminal
 
 ```bash
-node src/cli/index.js templates                 # list templates
-node src/cli/index.js new article-basic paper   # create ./paper from a template
-node src/cli/index.js compile paper             # compile locally -> paper/main.pdf
-node src/cli/index.js compile paper --server http://localhost:3000   # compile on a server
+alias texforge="node $PWD/src/cli/index.js"
+
+texforge login --server http://localhost:3000 --username alice
+texforge projects new "My paper" --template ieee-conference
+texforge clone <project-id> paper && cd paper
+texforge push                      # upload your edits
+texforge compile --remote          # build on the server, writes main.pdf
+texforge projects share <id> --role editor     # prints an invite link
+texforge compile                   # or compile a plain folder with local TeX Live
 ```
 
-Install it as `texforge` anywhere with `npm install -g .` (from this folder) or `npm link`.
+## Use it from VS Code
 
-## Use VS Code
-
-Install the extension from `extension/` (see [docs/vscode-extension.md](docs/vscode-extension.md)), open a folder with a `.tex` file, press `Ctrl+Alt+B`.
+Install the extension from [`extension/`](extension/) (see [docs/vscode-extension.md](docs/vscode-extension.md)), run **TexForge: Open Shared Project**, and edit with your collaborators live. Normal folders compile locally with `Ctrl+Alt+B`.
 
 ## Documentation
 
 | Guide | |
 |-------|-|
 | [Getting started](docs/getting-started.md) | The 5-minute tour |
-| [Web UI](docs/web-ui.md) | Editing, uploading templates, downloading |
-| [CLI](docs/cli.md) | All commands and options |
-| [VS Code extension](docs/vscode-extension.md) | Install, settings, local vs. server mode |
+| [Accounts and sharing](docs/accounts-and-sharing.md) | Sign-up, roles, invite links, admin tips |
+| [Real-time collaboration](docs/collaboration.md) | How live editing works and its limits |
+| [Web UI](docs/web-ui.md) | Editing, uploading, templates |
+| [CLI](docs/cli.md) | All commands |
+| [VS Code extension](docs/vscode-extension.md) | Local folders and shared projects |
 | [Self-hosting with Docker](docs/docker-deploy.md) | Run it for yourself, a class or a lab |
 | [Templates](docs/templates.md) | Use any template; add your own |
 | [Configuration](docs/configuration.md) | Every environment variable |
-| [HTTP API](docs/api.md) | For building your own client |
+| [HTTP and WebSocket API](docs/api.md) | Build your own client |
 | [Security](docs/security.md) | **Read before exposing a server to the internet** |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems |
 | [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md) | How it works, what is next |
 
-## What TexForge is not (yet)
+## About "no limits"
 
-- No real-time multi-user editing, comments or track-changes.
-- No click-PDF-to-jump-to-source (SyncTeX) yet. The PDF is shown with your browser's built-in viewer.
-- A public server needs stronger isolation than this project ships. See [docs/security.md](docs/security.md).
+TexForge adds no artificial limits: no per-user compile quota, no paywalled packages, no file-size cap, no account tiers. The only built-in guards protect the machine that hosts it: a compile time limit (default 10 minutes, `0` = off), fair scheduling so one person cannot hog every compile slot, and an optional memory/CPU cap per compile. Your server's CPU, RAM and disk are the real ceiling. Raise or remove the guards in [Configuration](docs/configuration.md).
+
+## Known limits of this version
+
+- Undo (`Ctrl+Z`) in the browser editor can also undo a collaborator's recent edit; per-user undo is on the [roadmap](docs/roadmap.md).
+- No click-PDF-to-source (SyncTeX) yet; the PDF uses your browser's built-in viewer.
+- No comments, track-changes or Git sync yet.
+- A server open to strangers needs the Docker sandbox setup and care; read [Security](docs/security.md).
 
 ## License
 

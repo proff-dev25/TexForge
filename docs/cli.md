@@ -1,50 +1,48 @@
 # Command-line tool
 
-Run it from the repository: `node src/cli/index.js <command>`. Install globally with `npm install -g .` to get the `texforge` command.
+Run `node src/cli/index.js <command>` from the repository, or install it with `npm install -g .` to get the `texforge` command.
 
+## Local folders (no server needed)
 ```
-texforge compile [dir]          Compile a project
+texforge compile [dir]          Compile with your local TeX Live
 texforge new <template> [dir]   Create a project from a template
 texforge templates              List templates
-texforge clean [dir]            Remove build artefacts (local only)
+texforge clean [dir]            Remove build files
 texforge doctor                 Check installed TeX tools
-texforge serve                  Start the web UI + server
+texforge serve                  Start the server (same as npm start)
 ```
+`compile` options: `--main`, `--engine`, `--out`, `--shell-escape`, `--timeout <s>`, `--json`, `--log`, and `--server <url>` to compile the folder on a server without saving it as a project.
 
-## compile
-```bash
-texforge compile                       # current directory, auto-detect main file and engine
-texforge compile thesis --main thesis/main.tex --engine xelatex
-texforge compile --server http://localhost:3000 --out build/paper.pdf
-texforge compile --json                # machine-readable result (add --log to include the raw log)
-texforge compile --log                 # also print the raw LaTeX log
+## Accounts
 ```
-| Option | Meaning |
-|--------|---------|
-| `--main <file>` | Main file relative to the directory |
-| `--engine <name>` | `pdflatex`, `xelatex`, `lualatex` |
-| `--server <url>` | Compile on a TexForge server (also `TEXFORGE_SERVER`) |
-| `--token <t>` | Bearer token (also `TEXFORGE_TOKEN`) |
-| `--out <file>` | PDF output path |
-| `--shell-escape` | Allow `\write18` (local), or request it from the server if allowed |
-| `--timeout <s>` | Local timeout, default 120 |
-| `--json`, `--log` | Output modes |
+texforge register --server http://localhost:3000 --username alice
+texforge login    --server http://localhost:3000 --username alice
+texforge whoami
+texforge logout
+```
+The password is prompted (hidden). In scripts use `TEXFORGE_PASSWORD`. The login is stored as a personal access token in `~/.config/texforge/credentials.json` (mode 0600; `%APPDATA%\texforge` on Windows). Override with `TEXFORGE_CONFIG_DIR`.
 
-**Exit codes:** `0` success, `1` LaTeX errors, `2` usage or infrastructure problem. This makes it easy to use in CI:
+## Shared projects
+```
+texforge projects                          list
+texforge projects new "My paper" --template ieee-conference
+texforge projects rm <id>
+texforge projects share <id> --role viewer     prints an invite link
+texforge projects invite <id> alice --role editor
+texforge clone <id> [dir]                  download into a folder (creates .texforge.json)
+texforge pull [dir]                        fetch changes; never overwrites files you edited locally
+texforge push [dir]                        upload files you changed (--prune also deletes removed files)
+texforge compile --remote [dir]            push, compile on the server, write the PDF next to your sources
+texforge compile --project <id>            compile any project you can access
+```
+`.texforge.json` remembers the server, the project and the last synchronised version of each file. It is never uploaded.
+
+## Exit codes
+`0` success, `1` LaTeX errors, `2` usage or infrastructure problem. Handy in CI:
 ```yaml
-- run: node src/cli/index.js compile paper --out paper.pdf
+- run: texforge compile --remote
+  env: { TEXFORGE_CONFIG_DIR: ..., }
 ```
-
-## new / templates
-```bash
-texforge templates
-texforge new ieee-conference my-paper
-texforge new thesis-book thesis --server http://localhost:3000   # templates from a server
-```
-`--force` allows writing into a non-empty directory.
-
-## doctor
-Checks `latexmk`, `pdflatex`, `xelatex`, `lualatex`, `biber`, `bibtex`, `kpsewhich`. Exits `2` if `latexmk` or `pdflatex` is missing.
 
 ## Local vs. server compile
-Local compile uses your TeX install and **does** honour a project's `latexmkrc` (it is your own machine). Server compile ignores `latexmkrc` and disables shell-escape unless the operator allows it.
+Local compile uses your TeX Live and honours a project's `latexmkrc` (it is your own machine). Server compile runs in the server's sandbox.

@@ -1,0 +1,18 @@
+# The LaTeX compiler image: full TeX Live plus fonts and helpers. Started once per compile, with no network.
+# Build:  docker build -f Dockerfile.compiler -t texforge-compiler .
+FROM texlive/texlive:latest
+
+ARG WITH_MINTED=1
+ARG WITH_CJK=0
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Noto fonts give XeLaTeX/LuaLaTeX real coverage for Bangla, Devanagari, Arabic and more.
+# CJK fonts are large: opt in with --build-arg WITH_CJK=1.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fontconfig fonts-noto-core gnuplot-nox make \
+ && if [ "$WITH_MINTED" = "1" ]; then apt-get install -y --no-install-recommends python3-pygments; fi \
+ && if [ "$WITH_CJK" = "1" ]; then apt-get install -y --no-install-recommends fonts-noto-cjk; fi \
+ && fc-cache -f \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work

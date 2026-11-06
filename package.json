@@ -1,20 +1,41 @@
 {
   "name": "texforge",
-  "version": "0.1.0",
-  "description": "Free, open-source LaTeX editor and compile server with a web UI, a CLI and a VS Code extension. No account, no compile limits.",
+  "version": "0.2.0",
+  "description": "Free, open-source collaborative LaTeX: web editor with real-time co-editing, accounts and sharing, a CLI and a VS Code extension. Sandboxed compiles, no compile limits.",
   "license": "MIT",
   "private": false,
-  "bin": { "texforge": "src/cli/index.js" },
+  "bin": {
+    "texforge": "src/cli/index.js"
+  },
   "main": "src/core/index.js",
-  "files": ["src", "public", "templates", "docs", "README.md", "LICENSE"],
-  "engines": { "node": ">=18" },
+  "files": [
+    "src",
+    "public",
+    "templates",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node src/server/index.js",
     "test": "node --test",
     "doctor": "node src/cli/index.js doctor",
     "sync:extension": "node scripts/sync-extension.js",
-    "package:extension": "node scripts/sync-extension.js && cd extension && npx @vscode/vsce package"
+    "package:extension": "node scripts/sync-extension.js && cd extension && npx @vscode/vsce package",
+    "setup:docker": "node scripts/setup-env.js",
+    "vendor": "node scripts/vendor-assets.js"
   },
-  "keywords": ["latex", "tex", "overleaf-alternative", "editor", "vscode-extension", "self-hosted", "open-source"],
+  "keywords": [
+    "latex",
+    "tex",
+    "overleaf-alternative",
+    "editor",
+    "vscode-extension",
+    "self-hosted",
+    "open-source"
+  ],
   "dependencies": {}
 }

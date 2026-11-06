@@ -1,65 +1,70 @@
 # VS Code extension
 
+Two ways to work:
+
+1. **Local folders**: compile with your own TeX Live (or a TexForge server) and see errors in the Problems panel.
+2. **Shared projects**: open a TexForge project as a workspace folder and edit it live with others.
+
 ## Install
 
-### From source (development)
-1. `npm run sync:extension` (copies the shared core and templates into `extension/`).
-2. Open the `extension/` folder in VS Code and press **F5**. A new window opens with the extension loaded.
+**From source:** `npm run sync:extension`, open `extension/` in VS Code and press **F5**.
 
-### As a `.vsix` file
-```bash
-npm run package:extension      # runs sync, then: npx @vscode/vsce package
-code --install-extension extension/texforge-vscode-0.1.0.vsix
-```
-(`vsce` is downloaded by `npx`, so this step needs internet access once.)
+**As a `.vsix`:** `npm run package:extension` (runs `npx @vscode/vsce package`, needs internet once), then `code --install-extension extension/texforge-vscode-0.2.0.vsix`.
 
-## Use
-1. Open a folder that contains your `.tex` file.
-2. Run **TexForge: Compile** from the Command Palette, click the status-bar item, or press `Ctrl+Alt+B` (`Cmd+Alt+B` on macOS).
-3. Errors and warnings appear in the **Problems** panel at the right line, with hints.
-4. The PDF opens after the first compile of a session (see `texforge.openPdf`).
+Requires VS Code 1.85 or newer.
 
-## Local or server mode
-| Mode | Needs | Good for |
-|------|-------|----------|
-| `local` | TeX Live / MiKTeX with `latexmk` | Offline work, your own machine |
-| `server` | A TexForge server URL | No TeX install, shared full TeX Live |
-| `auto` (default) | Either of the above | Uses local if `latexmk` exists, otherwise the server |
+## Shared projects (multi-user)
+1. Set `texforge.serverUrl` (for example `http://localhost:3000`), or let the next step ask you.
+2. **TexForge: Sign In** (or **Create Account**). The token is kept in VS Code's secret storage.
+3. **TexForge: Open Shared Project**: pick a project, create one (blank or from a template), or join with a share link. It opens as a folder named *"<project> (TexForge)"*.
+4. Open `main.tex`. Type. Collaborators' edits appear live; their cursors are shown with their names. The status bar shows how many people are online (click to list them).
+5. **TexForge: Compile** (or `Ctrl+Alt+B`) builds on the server. Errors appear in Problems; the PDF opens (see *PDF viewing*). If someone else compiles, you get a notification with **View PDF**.
+6. **TexForge: Share Project** invites a person by username or copies an edit/view link.
 
-For server mode set `texforge.serverUrl` (for example `http://localhost:3000`). If the server requires a token run **TexForge: Set Server Token** (stored in VS Code's secret storage, not in settings).
+Everything in the Explorer works: create, rename, delete files and folders; drag in images. Changes made by others appear automatically. Saving a live file is a no-op because edits are already synchronised; there is no "file changed on disk" conflict dialog.
+
+Viewers can read and compile but not change files.
+
+## Local folders
+Open a folder with `.tex` files and press `Ctrl+Alt+B`. With `texforge.mode: auto` the extension uses local `latexmk` if installed, otherwise the TexForge server. A folder you opened from disk is never uploaded unless you use server mode.
 
 ## Commands
 | Command | |
-|---------|-|
-| TexForge: Compile | Build the main file |
+|---|---|
+| TexForge: Compile | Build the main file (local folder or shared project) |
 | TexForge: View PDF | Open the last PDF |
-| TexForge: New Project from Template | Pick a template and a folder |
-| TexForge: Clean Build Files | `latexmk -C` |
-| TexForge: Show Log | Raw LaTeX log |
-| TexForge: Check TeX Installation | Runs the same checks as `texforge doctor` |
-| TexForge: Set Server Token | Save the server token |
+| TexForge: New Project from Template | Create a local folder from a template |
+| TexForge: Clean Build Files | `latexmk -C` (local) |
+| TexForge: Show Log / Check TeX Installation | Raw log / tool check |
+| TexForge: Sign In / Create Account / Sign Out | Server account |
+| TexForge: Open Shared Project | Browse, create or join a shared project |
+| TexForge: Share Project | Invite people or copy a link |
+| TexForge: Show Collaborators | Who is online and where |
+| TexForge: Set Server Token | Paste a token manually |
 
 ## Settings
 | Setting | Default | |
-|---------|---------|-|
-| `texforge.mode` | `auto` | `auto`, `local`, `server` |
+|---|---|---|
 | `texforge.serverUrl` | empty | Server address |
-| `texforge.mainFile` | empty | Main file relative to the workspace folder; empty = auto-detect |
-| `texforge.engine` | `auto` | Or `pdflatex` / `xelatex` / `lualatex` |
+| `texforge.mode` | `auto` | `auto`, `local`, `server` (local folders) |
+| `texforge.mainFile` | empty | Main file for a local folder |
+| `texforge.engine` | `auto` | `pdflatex`, `xelatex`, `lualatex` |
 | `texforge.compileOnSave` | `false` | Compile when a `.tex` file is saved |
-| `texforge.shellEscape` | `false` | Pass `-shell-escape` (minted). Trusted projects only |
-| `texforge.timeoutSeconds` | `120` | Local timeout |
+| `texforge.shellEscape` | `false` | `-shell-escape` for local compiles (minted) |
+| `texforge.timeoutSeconds` | `120` | Local compile timeout |
 | `texforge.latexmkPath` | empty | If `latexmk` is not on PATH |
 | `texforge.pdfViewer` | `auto` | `auto`, `vscode-tab`, `external`, `none` |
 | `texforge.openPdf` | `first` | `first`, `always`, `never` |
 
+For shared projects the main file and engine are project settings shared with everyone (change them in the web UI).
+
 ## PDF viewing
-VS Code has no built-in PDF viewer. In `auto` mode TexForge uses the **vscode-pdf** extension (`tomoki1207.pdf`) in a side tab if it is installed, otherwise your operating system's PDF app. Most viewers reload the file when it changes, so after the first open you only need to compile again.
+VS Code has no built-in PDF viewer. In `auto` mode TexForge uses the *vscode-pdf* extension (`tomoki1207.pdf`) in a side tab if installed, otherwise your system PDF app. Most viewers reload the file when it changes.
 
 ## Snippets
 `fig`, `tab`, `eq`, `align`, `itemize`, `enum`, `frame`, `sec`, `lst`, `cite`, `ref`.
 
-## Tips
-- Put `% !TEX program = xelatex` on the first line to pick the engine per file.
-- Multi-file projects: set `texforge.mainFile` to your root document.
-- The extension works alongside other LaTeX extensions; if both are installed, use only one compile shortcut.
+## Notes
+- Shared files use `\n` line endings; a file opened with CRLF is switched to LF.
+- Only UTF-8 text files are edited live; images and other binaries are transferred whole.
+- VS Code 1.85 or newer is required. The extension talks to the server with built-in Node modules only.

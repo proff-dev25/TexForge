@@ -16,7 +16,9 @@ const GENERATED_EXTENSIONS = new Set([
   'nav', 'snm', 'vrb', 'xdv', 'dvi', 'idx', 'ind', 'ilg', 'glo', 'gls', 'glg', 'acn', 'acr', 'alg',
 ]);
 
-const DEFAULT_LIMITS = { maxFiles: 500, maxFileBytes: 20 * 1024 * 1024, maxTotalBytes: 40 * 1024 * 1024 };
+// A limit of 0 (or Infinity) means "unlimited".
+const DEFAULT_LIMITS = { maxFiles: 0, maxFileBytes: 0, maxTotalBytes: 0 };
+const over = (value, limit) => limit > 0 && limit !== Infinity && value > limit;
 
 function isTextPath(relPath) {
   return TEXT_EXTENSIONS.has(extOf(relPath));
@@ -110,7 +112,7 @@ function validateEntries(entries, limits = {}, options = {}) {
     return err;
   };
   if (!Array.isArray(entries) || entries.length === 0) throw fail('files must be a non-empty array');
-  if (entries.length > lim.maxFiles) throw fail(`Too many files (max ${lim.maxFiles})`);
+  if (over(entries.length, lim.maxFiles)) throw fail(`Too many files (max ${lim.maxFiles})`);
   const seen = new Set();
   let total = 0;
   const out = [];
@@ -130,9 +132,9 @@ function validateEntries(entries, limits = {}, options = {}) {
     if (typeof raw.text === 'string') size = Buffer.byteLength(raw.text, 'utf8');
     else if (typeof raw.base64 === 'string') size = Math.floor((raw.base64.length * 3) / 4);
     else throw fail(`File ${rel} has neither text nor base64 content`);
-    if (size > lim.maxFileBytes) throw fail(`File too large: ${rel}`);
+    if (over(size, lim.maxFileBytes)) throw fail(`File too large: ${rel}`);
     total += size;
-    if (total > lim.maxTotalBytes) throw fail('Project too large');
+    if (over(total, lim.maxTotalBytes)) throw fail('Project too large');
     out.push(typeof raw.text === 'string' ? { path: rel, text: raw.text } : { path: rel, base64: raw.base64 });
   }
   return out;
@@ -177,12 +179,12 @@ async function collectProjectFiles(dir, options = {}) {
       const lower = childRel.toLowerCase();
       const ext = extOf(childRel);
       if (GENERATED_EXTENSIONS.has(ext) || lower.endsWith('.synctex.gz') || lower.endsWith('.run.xml')) continue;
-      if (isForbiddenName(childRel)) continue;
+      if (isForbiddenName(childRel) || childRel === '.texforge.json') continue;
       if (ext === 'pdf' && skipPdfBasenames.has(childRel.replace(/\.[^./]+$/, '').toLowerCase())) continue;
       const stat = await fsp.stat(childAbs);
-      if (stat.size > lim.maxFileBytes) throw tooBig(`File too large to upload: ${childRel}`);
+      if (over(stat.size, lim.maxFileBytes)) throw tooBig(`File too large to upload: ${childRel}`);
       total += stat.size;
-      if (entries.length + 1 > lim.maxFiles || total > lim.maxTotalBytes) {
+      if (over(entries.length + 1, lim.maxFiles) || over(total, lim.maxTotalBytes)) {
         throw tooBig('Project is too large to send to the server (too many files or bytes)');
       }
       entries.push(encodeEntry(childRel, await fsp.readFile(childAbs)));
@@ -195,6 +197,7 @@ async function collectProjectFiles(dir, options = {}) {
 
 module.exports = {
   DEFAULT_LIMITS,
+  over,
   isTextPath,
   detectMainFile,
   detectEngine,

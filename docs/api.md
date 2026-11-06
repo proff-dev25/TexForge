@@ -1,73 +1,76 @@
-# HTTP API
+# HTTP and WebSocket API
 
-The web UI, the CLI (`--server`) and the VS Code extension (server mode) all use this API. If `TEXFORGE_TOKEN` is set, send `Authorization: Bearer <token>` on every request except `/api/health`.
+The web UI, CLI and VS Code extension all use this API. Authenticate with `Authorization: Bearer <token>` (get a token from `POST /api/auth/login`; pass `"kind":"pat"` for a long-lived token) or with the `tf_session` cookie the login also sets. In single-user mode (`TEXFORGE_AUTH=off`) no authentication is needed.
 
-## File format
-A project is a list of files. Text files use `text`; binary files (images, PDFs, fonts) use `base64`.
+All request and response bodies are JSON. Mutating requests must send `Content-Type: application/json`. Errors: `{"error": "message"}` with a suitable status (400, 401, 403, 404, 409, 413, 415, 429, 503).
+
+## File entries
 ```json
 { "path": "chapters/intro.tex", "text": "\\chapter{Intro}" }
-{ "path": "figures/plot.png", "base64": "iVBORw0KGgo..." }
+{ "path": "img/logo.png", "base64": "iVBORw0KGgo..." }
 ```
-Paths are relative, use `/`, and must not contain `..`. `latexmkrc` files are rejected.
+Paths are relative, use `/`, no `..`. In restricted (local) mode `latexmkrc` files are refused.
 
-## GET /api/health
-`{"ok":true,"name":"texforge","version":"0.1.0"}`
+## Public
+| Route | |
+|---|---|
+| `GET /api/health` | `{ok, name, version}` |
+| `GET /api/config` | version, auth mode, engines, compiler, limits |
+| `GET /api/templates`, `GET /api/templates/:id` | built-in and extra templates |
+| `GET /api/auth/status` | `{auth, signupOpen, user}` |
+| `POST /api/auth/register`, `POST /api/auth/login` | body `{username, password, kind?, label?}` -> `{user, token}` |
+| `POST /api/auth/logout` | revoke the current token |
 
-## GET /api/config
-Engines, limits, whether shell-escape is allowed, timeout, whether a token is required.
+## Projects (sign-in required)
+| Route | Role | |
+|---|---|---|
+| `GET /api/projects` | any | your projects |
+| `POST /api/projects` | any | body `{name, template?, files?}` |
+| `GET /api/projects/:id` | viewer | details, members, file list (share links only for the owner) |
+| `PATCH /api/projects/:id` | editor (name: owner) | `{name?, main?, engine?}` |
+| `DELETE /api/projects/:id` | owner | |
+| `POST /api/projects/:id/members` | owner | `{username, role: "editor"|"viewer"}` (also changes a role) |
+| `DELETE /api/projects/:id/members/:userId` | owner, or yourself | |
+| `POST /api/projects/:id/share` | owner | `{role}` -> `{token}`; link is `<server>/#join=<token>` |
+| `DELETE /api/projects/:id/share/:token` | owner | revoke |
+| `POST /api/share/join` | any | `{token}` -> project |
 
-## GET /api/templates
-`[{ "id", "name", "description", "main", "engine", "tags" }]`
+## Files
+| Route | Role | |
+|---|---|---|
+| `GET /api/projects/:id/files` | viewer | `[{path, size, text}]` |
+| `GET /api/projects/:id/file?path=` | viewer | file entry (live text if the file is open) |
+| `PUT /api/projects/:id/file` | editor | file entry; text for an open document is merged by OT |
+| `POST /api/projects/:id/import` | editor | `{files: [...]}` |
+| `POST /api/projects/:id/rename` | editor | `{from, to}` |
+| `DELETE /api/projects/:id/file?path=` | editor | |
+| `GET /api/projects/:id/export` | viewer | `{name, main, engine, files: [...]}` |
 
-## GET /api/templates/:id
-`{ "meta": {...}, "files": [...] }`
-
-## POST /api/compile
-Request:
+## Compile
+`POST /api/projects/:id/compile` (viewer or above), optional body `{main, engine}`:
 ```json
-{
-  "files": [ { "path": "main.tex", "text": "..." } ],
-  "main": "main.tex",
-  "engine": "pdflatex",
-  "shellEscape": false
-}
+{ "ok": true, "hasPdf": true, "main": "main.tex", "engine": "pdflatex", "timedOut": false, "durationMs": 2100,
+  "diagnostics": [ { "severity": "error", "file": "main.tex", "line": 12, "message": "Undefined control sequence.",
+                     "context": "\\foo", "hint": "...", "count": 1 } ],
+  "log": "raw latex log", "pdfUrl": "/api/projects/ID/build/pdf?v=...", "at": "2026-..." }
 ```
-`main` and `engine` are optional (auto-detected). Response (HTTP 200 even when LaTeX fails; check `ok`):
-```json
-{
-  "jobId": "9f2c...",
-  "ok": true,
-  "hasPdf": true,
-  "main": "main.tex",
-  "engine": "pdflatex",
-  "shellEscape": false,
-  "timedOut": false,
-  "durationMs": 2100,
-  "diagnostics": [
-    { "severity": "error", "file": "main.tex", "line": 12, "message": "Undefined control sequence.",
-      "context": "\\foo", "hint": "A command is not defined...", "count": 1 }
-  ],
-  "log": "raw latex log",
-  "pdfUrl": "/api/jobs/9f2c.../pdf",
-  "expiresAt": "2026-11-05T12:15:00.000Z"
-}
-```
-`severity` is `error`, `warning` or `info` (layout notes such as overfull boxes).
+HTTP 200 even when LaTeX fails; check `ok`. `GET /api/projects/:id/build/pdf` and `/build/log` return the latest build.
 
-| Status | Meaning |
-|--------|---------|
-| 400 | Invalid project (bad path, forbidden file, unknown engine, too large) |
-| 401 | Missing or wrong token |
-| 413 | Request body too large |
-| 429 | Rate limit exceeded (`Retry-After` header) |
-| 503 | Queue full (`Retry-After` header) |
+`POST /api/compile` compiles an uploaded file list without saving a project: `{files, main?, engine?, shellEscape?}` -> same result with `pdfUrl: "/api/jobs/<id>/pdf"` (available 15 minutes, only to the same user).
 
-## GET /api/jobs/:id/pdf and /api/jobs/:id/log
-Available until `expiresAt`. After that: 404.
+## WebSocket `/ws`
+Browsers send the session cookie; other clients send `{"t":"auth","token":"..."}` first. Cross-site origins are refused.
 
-## Example
-```bash
-curl -s -X POST http://localhost:3000/api/compile \
-  -H 'Content-Type: application/json' \
-  -d '{"files":[{"path":"main.tex","text":"\\documentclass{article}\\begin{document}Hi\\end{document}"}]}'
-```
+Client -> server:
+| Message | |
+|---|---|
+| `{t:"auth", token}` | authenticate |
+| `{t:"join", project}` | join a project room (checks your role) |
+| `{t:"open", path}` | start live editing a text file -> `doc` |
+| `{t:"close", path}` | stop |
+| `{t:"op", path, version, op}` | send an edit based on `version` (editors only) |
+| `{t:"presence", path, anchor, head}` | your cursor/selection (offsets) |
+
+Server -> client: `hello`, `joined {conn, role, users}`, `doc {path, version, text}`, `ack {path, version}`, `op {path, version, op, conn}`, `resync {path, version, text}`, `doc-closed`, `open-failed`, `presence`, `user-joined`, `user-left`, `tree {event, path, to?}`, `project`, `compiled`, `project-deleted`, `error`.
+
+An `op` is an array of `{i: "text", p: offset}` (insert) or `{d: "deleted text", p: offset}` (delete) components applied in order (the ShareJS *text0* format). Clients keep one operation in flight and transform incoming operations against it; `src/core/ot.js` is a complete reference implementation usable in Node and in the browser (`createSession`).

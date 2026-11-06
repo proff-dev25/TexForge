@@ -1,41 +1,122 @@
 {
   "name": "texforge-vscode",
   "displayName": "TexForge LaTeX",
-  "description": "Free LaTeX for VS Code: compile locally or on a TexForge server, clickable errors with hints, templates, snippets. No account, no limits.",
-  "version": "0.1.0",
+  "description": "Free LaTeX for VS Code: compile locally or on a TexForge server, open shared projects and edit them together in real time. No account limits, no compile limits.",
+  "version": "0.2.0",
   "publisher": "texforge",
   "license": "MIT",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Programming Languages", "Snippets", "Other"],
-  "keywords": ["latex", "tex", "pdf", "overleaf", "templates"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Other"
+  ],
+  "keywords": [
+    "latex",
+    "tex",
+    "pdf",
+    "overleaf",
+    "templates"
+  ],
   "main": "./extension.js",
-  "activationEvents": ["onLanguage:latex", "onLanguage:tex", "workspaceContains:**/*.tex"],
+  "activationEvents": [
+    "onLanguage:latex",
+    "onLanguage:tex",
+    "workspaceContains:**/*.tex",
+    "onFileSystem:texforge"
+  ],
   "contributes": {
     "commands": [
-      { "command": "texforge.compile", "title": "TexForge: Compile", "icon": "$(play)" },
-      { "command": "texforge.viewPdf", "title": "TexForge: View PDF" },
-      { "command": "texforge.newFromTemplate", "title": "TexForge: New Project from Template" },
-      { "command": "texforge.clean", "title": "TexForge: Clean Build Files" },
-      { "command": "texforge.showLog", "title": "TexForge: Show Log" },
-      { "command": "texforge.doctor", "title": "TexForge: Check TeX Installation" },
-      { "command": "texforge.setServerToken", "title": "TexForge: Set Server Token" }
+      {
+        "command": "texforge.compile",
+        "title": "TexForge: Compile",
+        "icon": "$(play)"
+      },
+      {
+        "command": "texforge.viewPdf",
+        "title": "TexForge: View PDF"
+      },
+      {
+        "command": "texforge.newFromTemplate",
+        "title": "TexForge: New Project from Template"
+      },
+      {
+        "command": "texforge.clean",
+        "title": "TexForge: Clean Build Files"
+      },
+      {
+        "command": "texforge.showLog",
+        "title": "TexForge: Show Log"
+      },
+      {
+        "command": "texforge.doctor",
+        "title": "TexForge: Check TeX Installation"
+      },
+      {
+        "command": "texforge.setServerToken",
+        "title": "TexForge: Set Server Token"
+      },
+      {
+        "command": "texforge.signIn",
+        "title": "TexForge: Sign In"
+      },
+      {
+        "command": "texforge.register",
+        "title": "TexForge: Create Account"
+      },
+      {
+        "command": "texforge.signOut",
+        "title": "TexForge: Sign Out"
+      },
+      {
+        "command": "texforge.openProject",
+        "title": "TexForge: Open Shared Project"
+      },
+      {
+        "command": "texforge.shareProject",
+        "title": "TexForge: Share Project"
+      },
+      {
+        "command": "texforge.showCollaborators",
+        "title": "TexForge: Show Collaborators"
+      }
     ],
     "menus": {
       "editor/title": [
-        { "command": "texforge.compile", "when": "resourceExtname == .tex", "group": "navigation" }
+        {
+          "command": "texforge.compile",
+          "when": "resourceExtname == .tex",
+          "group": "navigation"
+        }
       ]
     },
     "keybindings": [
-      { "command": "texforge.compile", "key": "ctrl+alt+b", "mac": "cmd+alt+b", "when": "editorTextFocus && resourceExtname == .tex" }
+      {
+        "command": "texforge.compile",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+alt+b",
+        "when": "editorTextFocus && resourceExtname == .tex"
+      }
     ],
     "snippets": [
-      { "language": "latex", "path": "./snippets/latex.json" }
+      {
+        "language": "latex",
+        "path": "./snippets/latex.json"
+      }
     ],
     "configuration": {
       "title": "TexForge",
       "properties": {
         "texforge.mode": {
-          "type": "string", "default": "auto", "enum": ["auto", "local", "server"],
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "local",
+            "server"
+          ],
           "enumDescriptions": [
             "Use local latexmk if installed, otherwise the TexForge server.",
             "Always compile with latexmk on this machine.",
@@ -43,15 +124,56 @@
           ],
           "description": "Where to compile."
         },
-        "texforge.serverUrl": { "type": "string", "default": "", "description": "URL of a TexForge server, for example http://localhost:3000. Used in server mode, or in auto mode when latexmk is not installed." },
-        "texforge.mainFile": { "type": "string", "default": "", "description": "Main .tex file relative to the workspace folder. Empty = auto-detect." },
-        "texforge.engine": { "type": "string", "default": "auto", "enum": ["auto", "pdflatex", "xelatex", "lualatex"], "description": "TeX engine. Auto uses a '% !TEX program = ...' comment or package heuristics." },
-        "texforge.compileOnSave": { "type": "boolean", "default": false, "description": "Compile automatically when a .tex file is saved." },
-        "texforge.shellEscape": { "type": "boolean", "default": false, "description": "Pass -shell-escape (needed by minted). Only enable for projects you trust. On a server it works only if the operator allowed it." },
-        "texforge.timeoutSeconds": { "type": "number", "default": 120, "description": "Local compile timeout." },
-        "texforge.latexmkPath": { "type": "string", "default": "", "description": "Path to latexmk if it is not on PATH." },
+        "texforge.serverUrl": {
+          "type": "string",
+          "default": "",
+          "description": "URL of a TexForge server, for example http://localhost:3000. Used in server mode, or in auto mode when latexmk is not installed."
+        },
+        "texforge.mainFile": {
+          "type": "string",
+          "default": "",
+          "description": "Main .tex file relative to the workspace folder. Empty = auto-detect."
+        },
+        "texforge.engine": {
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "pdflatex",
+            "xelatex",
+            "lualatex"
+          ],
+          "description": "TeX engine. Auto uses a '% !TEX program = ...' comment or package heuristics."
+        },
+        "texforge.compileOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Compile automatically when a .tex file is saved."
+        },
+        "texforge.shellEscape": {
+          "type": "boolean",
+          "default": false,
+          "description": "Pass -shell-escape (needed by minted). Only enable for projects you trust. On a server it works only if the operator allowed it."
+        },
+        "texforge.timeoutSeconds": {
+          "type": "number",
+          "default": 120,
+          "description": "Local compile timeout."
+        },
+        "texforge.latexmkPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to latexmk if it is not on PATH."
+        },
         "texforge.pdfViewer": {
-          "type": "string", "default": "auto", "enum": ["auto", "vscode-tab", "external", "none"],
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "vscode-tab",
+            "external",
+            "none"
+          ],
           "enumDescriptions": [
             "Use the 'vscode-pdf' extension tab if installed, otherwise your system PDF viewer.",
             "Open in a VS Code tab (requires a PDF viewer extension such as tomoki1207.pdf).",
@@ -60,7 +182,16 @@
           ],
           "description": "How to show the compiled PDF."
         },
-        "texforge.openPdf": { "type": "string", "default": "first", "enum": ["first", "always", "never"], "description": "Open the PDF after the first compile of a session, after every compile, or never." }
+        "texforge.openPdf": {
+          "type": "string",
+          "default": "first",
+          "enum": [
+            "first",
+            "always",
+            "never"
+          ],
+          "description": "Open the PDF after the first compile of a session, after every compile, or never."
+        }
       }
     }
   }

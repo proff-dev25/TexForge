@@ -1,44 +1,47 @@
 # Architecture
 
 ```
-        +-----------+     +-----------+     +------------------+
-        |  Web UI   |     |    CLI    |     | VS Code extension|
-        | public/   |     | src/cli   |     | extension/       |
-        +-----+-----+     +-----+-----+     +---------+--------+
-              | HTTP            | local or HTTP        | local or HTTP
-              v                 v                      v
-        +-----------------------------------------------------+
-        | src/server  (HTTP API, limits, queue, static files) |
-        +----------------------------+------------------------+
-                                     v
-        +-----------------------------------------------------+
-        | src/core   paths | files | log parser | compile      |
-        |            templates                                 |
-        +----------------------------+------------------------+
-                                     v
-                     latexmk -> pdflatex | xelatex | lualatex
-                                (+ bibtex / biber)
+ Browser (public/)      CLI (src/cli)      VS Code (extension/)
+   HTTP + WebSocket       HTTP               HTTP + WebSocket + FileSystemProvider
+         \                  |                   /
+          v                 v                  v
+   +---------------------------------------------------------------+
+   | src/server                                                    |
+   |  index.js   HTTP routes, auth checks, static files, upgrade   |
+   |  auth.js    accounts, sessions, tokens                        |
+   |  projects.js projects, roles, links, files on disk            |
+   |  collab.js  DocStore (OT documents) + Hub (rooms, presence)   |
+   |  ws.js      WebSocket server (RFC 6455)                       |
+   |  runner.js  fair scheduler + docker/local compile             |
+   +----------------------------+----------------------------------+
+                                v
+        src/core: paths | files | log parser | compile | templates | ot | wsclient
+                                v
+          per compile:  docker run --network none ... texforge-compiler latexmk ...
 ```
 
 ## One core, three front ends
-`src/core` has no UI and no network code:
-- `paths.js`: safe relative paths, forbidden names.
-- `files.js`: main-file and engine detection, project validation, reading a directory into the transport format.
-- `compile.js`: builds the latexmk command, sandbox environment, timeout, result.
-- `log.js`: turns a LaTeX log (run with `-file-line-error`) into diagnostics with hints.
-- `templates.js`: lists, reads and installs templates.
+`src/core` has no UI and no server code. The browser loads `ot.js` straight from it (`/ot.js`); the VS Code extension carries a copy in `extension/lib/core` (`npm run sync:extension`, checked in CI).
 
-The server, CLI and extension call the same functions, so behaviour is identical. The extension keeps a synced copy in `extension/lib/core` (`npm run sync:extension`; CI verifies it).
+## Data model
+```
+data/
+  users.json, sessions.json
+  projects/<id>/meta.json     name, owner, members {userId: role}, share links, main, engine
+  projects/<id>/files/        the project (real files on disk)
+  projects/<id>/compile/      build folder, synchronised from files/ before each compile
+```
+Files are plain files, so you can inspect, back up or `git init` them.
 
-## Compile flow (server)
-1. Validate the JSON project (paths, sizes, forbidden files).
-2. Detect main file and engine unless given.
-3. Wait for a free slot (queue), write files to a random job folder.
-4. Run `latexmk -cd -<engine> -interaction=nonstopmode -file-line-error -synctex=1 -no-shell-escape -f -norc <main>` with a minimal environment, `openin_any=p`, `openout_any=p`, and a timeout that kills the process group.
-5. Read the `.log`, parse diagnostics, respond with JSON. The PDF stays available for the job TTL.
+## Live editing
+The server keeps each open text file in memory as a `Doc {text, version, history}`. Edits arrive as OT operations (`src/core/ot.js`), are transformed against the history since the client's base version, applied, persisted (debounced, atomic write) and broadcast. HTTP writes and CLI pushes to an open file go through the same pipeline (`replaceText` computes a diff and applies it as an operation). Before compiling or exporting, open documents are flushed to disk.
+
+## Compile flow
+1. Flush open documents; copy changed files into `compile/` (aux files survive, so rebuilds are fast).
+2. Choose main file and engine (request, then project setting, then detection).
+3. Wait in the fair scheduler (bounded concurrency, one running compile per person).
+4. Docker mode: `docker run --rm --network none --cap-drop ALL --read-only --user ... -v <project compile dir>:/work texforge-compiler latexmk -cd -<engine> -interaction=nonstopmode -file-line-error ...` with a timeout that removes the container. Local mode: the same latexmk command in-process with the restricted flags.
+5. Parse the `.log` into diagnostics with hints; broadcast `compiled` to everyone in the project.
 
 ## Why zero dependencies?
-Easy to audit, nothing to break, trivial to deploy and to vendor. The cost is a small hand-written arg parser and a vanilla-JS UI.
-
-## Why latexmk?
-It decides how many passes are needed and runs BibTeX/Biber and indexing automatically, so users do not manage the build.
+Easy to audit, nothing to break, trivial to deploy. WebSocket framing, the OT engine, password hashing (`crypto.scrypt`) and the HTTP router are small and covered by tests.

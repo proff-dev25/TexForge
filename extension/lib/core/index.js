@@ -6,5 +6,7 @@ module.exports = {
   ...require('./log'),
   ...require('./compile'),
   ...require('./templates'),
+  ...require('./wsclient'),
+  OT: require('./ot'),
   VERSION: require('../../package.json').version,
 };
