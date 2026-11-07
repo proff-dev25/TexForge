@@ -28,10 +28,15 @@ Accounts and shared projects (talk to a TexForge server):
   projects rm <id>     Delete a project you own
   projects share <id>  Create a share link (--role editor|viewer)
   projects invite <id> <username>   Add a person (--role editor|viewer)
+  import <dir|file.zip> Upload a folder or .zip (any template or existing project) as a new project
+  export <id>          Download the sources as a .zip (--outputs: pdf, log, aux, bbl...)
+  projects copy <id>   Make your own copy of a project you can see (--name)
   clone <id> [dir]     Download a project into a folder
   pull [dir]           Fetch changes from the server into the folder
   push [dir]           Upload your local changes (--prune also deletes removed files)
   compile --remote     Compile the cloned project on the server (or --project <id>)
+  stop <id>            Stop a running compile
+  clear-cache <id>     Delete build files on the server (fixes stale-aux problems)
 
   help | version
 
@@ -59,7 +64,7 @@ Exit codes: 0 success, 1 LaTeX errors, 2 usage or infrastructure problem.
 function parseArgs(argv) {
   const flags = {};
   const positional = [];
-  const booleans = new Set(['json', 'log', 'force', 'shell-escape', 'help', 'version', 'remote', 'prune', 'no-push']);
+  const booleans = new Set(['json', 'log', 'force', 'shell-escape', 'help', 'version', 'remote', 'prune', 'no-push', 'outputs']);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a.startsWith('--')) {
@@ -111,7 +116,7 @@ function authHeaders(flags) {
 async function api(flags, route, options = {}) {
   const res = await fetch(`${serverUrl(flags)}${route}`, {
     ...options,
-    headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...authHeaders(flags), ...(options.headers || {}) },
+    headers: { ...(options.body && !options.headers ? { 'Content-Type': 'application/json' } : {}), ...authHeaders(flags), ...(options.headers || {}) },
   });
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
@@ -299,6 +304,12 @@ async function cmdProjects(positional, flags) {
     console.log(`${serverUrl(flags)}/#join=${r.token}`);
     return 0;
   }
+  if (sub === 'copy') {
+    if (!a) throw new UsageError('Usage: texforge projects copy <id> [--name "New name"]');
+    const p = await (await api(flags, `/api/projects/${a}/copy`, { method: 'POST', body: JSON.stringify({ name: flags.name }) })).json();
+    console.log(`Copied to "${p.name}" (${p.id}).`);
+    return 0;
+  }
   if (sub === 'invite') {
     if (!a || !b) throw new UsageError('Usage: texforge projects invite <id> <username> [--role editor|viewer]');
     await api(flags, `/api/projects/${a}/members`, { method: 'POST', body: JSON.stringify({ username: b, role: flags.role || 'editor' }) });
@@ -409,6 +420,49 @@ async function cmdCompileRemote(positional, flags) {
   return result.ok ? 0 : 1;
 }
 
+async function cmdSimplePost(positional, flags, what, message) {
+  if (!positional[0]) throw new UsageError('Usage: texforge <command> <project-id>');
+  await api(flags, `/api/projects/${positional[0]}/${what}`, { method: 'POST', body: '{}' });
+  console.log(message);
+  return 0;
+}
+
+/** Upload a folder or a .zip as a new project. Works for any LaTeX template or existing project. */
+async function cmdImport(positional, flags) {
+  const src = path.resolve(positional[0] || '.');
+  if (!fs.existsSync(src)) throw new UsageError(`Not found: ${src}`);
+  let zip;
+  let name = flags.name;
+  if (fs.statSync(src).isDirectory()) {
+    const files = await core.collectProjectFiles(src);
+    if (!files.length) throw new UsageError('That folder has no files to upload.');
+    zip = core.writeZip(files.map((e) => ({ path: e.path, data: core.decodeEntry(e) })));
+    name = name || path.basename(src);
+  } else {
+    zip = fs.readFileSync(src);
+    name = name || path.basename(src).replace(/\.zip$/i, '');
+  }
+  const res = await api(flags, `/api/projects/import-zip?name=${encodeURIComponent(name)}`, { method: 'POST', body: zip, headers: { 'Content-Type': 'application/zip' } });
+  const p = await res.json();
+  console.log(`Imported ${p.imported} file(s) as "${p.name}" (${p.id}). Main file: ${p.main || '(none found)'}, engine: ${p.engine}.`);
+  if (p.skipped && p.skipped.length) console.log(`Skipped: ${p.skipped.join(', ')}`);
+  console.log(`Open it at ${serverUrl(flags)}/#/p/${p.id}`);
+  return 0;
+}
+
+/** Download sources (.zip) or the latest build outputs. */
+async function cmdExport(positional, flags) {
+  const id = positional[0];
+  if (!id) throw new UsageError('Usage: texforge export <project-id> [--out file.zip] [--outputs]');
+  const route = flags.outputs ? `/api/projects/${id}/build/outputs.zip` : `/api/projects/${id}/archive.zip`;
+  const res = await api(flags, route);
+  const m = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '');
+  const out = path.resolve(flags.out || (m ? m[1] : `${id}.zip`));
+  fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
+  console.log(`Saved ${out}`);
+  return 0;
+}
+
 async function cmdTemplates(flags) {
   const list = explicitServer(flags) ? await (await api(flags, '/api/templates')).json() : await core.listTemplates();
   const width = Math.max(...list.map((t) => t.id.length), 4);
@@ -496,6 +550,10 @@ async function main(argv) {
     case 'clone': return cmdClone(rest, flags);
     case 'pull': return cmdPull(rest, flags);
     case 'push': return cmdPush(rest, flags);
+    case 'import': return cmdImport(rest, flags);
+    case 'export': return cmdExport(rest, flags);
+    case 'stop': return cmdSimplePost(rest, flags, 'compile/cancel', 'Stop requested.');
+    case 'clear-cache': return cmdSimplePost(rest, flags, 'clear-cache', 'Server build files deleted.');
     default: throw new UsageError(`Unknown command: ${command}\n\n${HELP}`);
   }
 }

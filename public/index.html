@@ -54,7 +54,7 @@
       <div id="presence" class="presence" title="People in this project"></div>
       <button id="btnShare" class="btn">Share</button>
       <button id="btnUpload" class="btn" title="Upload files, a folder, or a .zip (any LaTeX template)">Upload</button>
-      <button id="btnDownload" class="btn">Download .zip</button>
+      <button id="btnMore" class="btn" title="Download, copy and maintenance actions">More &#9662;</button>
       <label class="field">Engine
         <select id="engine">
           <option value="auto">Auto</option><option value="pdflatex">pdfLaTeX</option>
@@ -62,6 +62,8 @@
         </select>
       </label>
       <label class="field">Main file <select id="mainFile"><option value="">Auto-detect</option></select></label>
+      <label class="field check" title="Compile automatically a few seconds after you or a collaborator stop typing"><input type="checkbox" id="autoCompile"> Auto-compile</label>
+      <button id="btnStop" class="btn" hidden>Stop</button>
       <button id="btnCompile" class="btn primary" title="Ctrl/Cmd + Enter">Compile</button>
     </header>
     <main class="layout">
@@ -100,6 +102,13 @@
   <input type="file" id="zipInput" accept=".zip,application/zip" hidden>
   <div id="uploadMenu" class="menu" hidden>
     <button data-pick="files">Files...</button><button data-pick="folder">Folder...</button><button data-pick="zip">.zip project or template...</button>
+  </div>
+
+  <div id="moreMenu" class="menu" hidden>
+    <button data-more="sources">Download project (.zip)</button>
+    <button data-more="outputs">Download build files (pdf, log, aux, bbl...)</button>
+    <button data-more="copy">Make a copy of this project</button>
+    <button data-more="clear">Clear build cache</button>
   </div>
 
   <dialog id="newDialog" class="dialog">

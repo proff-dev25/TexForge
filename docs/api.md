@@ -46,6 +46,19 @@ Paths are relative, use `/`, no `..`. In restricted (local) mode `latexmkrc` fil
 | `DELETE /api/projects/:id/file?path=` | editor | |
 | `GET /api/projects/:id/export` | viewer | `{name, main, engine, files: [...]}` |
 
+## Import, export, copy, maintenance
+| Route | Role | |
+|---|---|---|
+| `POST /api/projects/import-zip?name=` | any | raw `.zip` body (`Content-Type: application/zip`) -> new project with main file and engine detected; `{..., imported, skipped}` |
+| `POST /api/projects/:id/import-zip` | editor | raw zip merged into the project |
+| `GET /api/projects/:id/archive.zip` | viewer | sources as a zip (includes live edits) |
+| `GET /api/projects/:id/build/outputs.zip` | viewer | pdf, log, aux, bbl... of the latest build |
+| `POST /api/projects/:id/copy` | viewer | `{name?}` -> your own copy |
+| `POST /api/projects/:id/compile/cancel` | viewer | stop a running or waiting compile -> `{stopped}` |
+| `POST /api/projects/:id/clear-cache` | editor | delete the build folder |
+| `GET /api/projects/:id/build/pages` | viewer | render the latest PDF to page images -> `{count}` (needs `pdftoppm`; included in the compiler image) |
+| `GET /api/projects/:id/build/page/N.png` | viewer | page N as a PNG |
+
 ## Compile
 `POST /api/projects/:id/compile` (viewer or above), optional body `{main, engine}`:
 ```json

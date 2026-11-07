@@ -22,6 +22,17 @@ texforge logout
 ```
 The password is prompted (hidden). In scripts use `TEXFORGE_PASSWORD`. The login is stored as a personal access token in `~/.config/texforge/credentials.json` (mode 0600; `%APPDATA%\texforge` on Windows). Override with `TEXFORGE_CONFIG_DIR`.
 
+## Import, export, copy
+```
+texforge import ./template-folder            upload a folder as a new project (any template or existing project)
+texforge import journal.zip --name "Paper"    upload a .zip
+texforge export <id> [--out file.zip]        download the sources
+texforge export <id> --outputs               download pdf, log, aux, bbl... of the latest build
+texforge projects copy <id> --name "My copy" make your own copy of a project you can see
+texforge stop <id>                           stop a running compile
+texforge clear-cache <id>                    delete the server's build files for the project
+```
+
 ## Shared projects
 ```
 texforge projects                          list

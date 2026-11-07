@@ -148,3 +148,90 @@ test('VS Code shared project: file system, live editing both ways, presence, per
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('VS Code: upload a folder/zip as a shared project, add files, export, copy, stop, clear cache, built-in PDF preview', async () => {
+  const { writeZip, readZip } = require('../src/core/zip');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-vsc2-'));
+  const app = createServer({ port: 0, host: '127.0.0.1', dataDir: path.join(tmp, 'data'), homeDir: path.join(tmp, 'home'), loginAttemptsPerMin: 1000 });
+  const addr = await app.start();
+  const base = `http://127.0.0.1:${addr.port}`;
+  const original = Module._load;
+  let mgr = null;
+  try {
+    const token = (await post(base, '/api/auth/register', { username: 'alice', password: 'password123' })).token;
+    const fake = createFake({ settings: { serverUrl: base }, secrets: { [`texforge.token:${base}`]: token } });
+    Module._load = function patched(request, ...rest) { return request === 'vscode' ? fake.vscode : original.call(this, request, ...rest); };
+    delete require.cache[require.resolve('../extension/remote')];
+    const { RemoteManager } = require('../extension/remote');
+    mgr = new RemoteManager(fake.context, { openPdf: async () => {}, log() {} });
+    mgr.register(fake.context);
+    for (const id of ['importToShared', 'importFiles', 'exportProject', 'copyProject', 'stopCompile', 'clearCache']) assert.ok(fake.state.commands[`texforge.${id}`], id);
+
+    // --- upload a local folder (a customised template) as a shared project
+    const dir = path.join(tmp, 'my-template');
+    fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'main.tex'), '\\documentclass{article}\n\\begin{document}\nHello from a custom template\n\\end{document}\n');
+    fs.writeFileSync(path.join(dir, 'custom.cls'), '% class');
+    fs.writeFileSync(path.join(dir, 'figs', 'a.png'), Buffer.from([137, 80, 78, 71]));
+    fake.state.openDialog = [fake.vscode.Uri.file(dir)];
+    fake.state.inputs = ['Custom template project'];
+    await fake.state.commands['texforge.importToShared']();
+    const created = (await (await fetch(`${base}/api/projects`, { headers: { Authorization: `Bearer ${token}` } })).json())[0];
+    assert.strictEqual(created.name, 'Custom template project');
+    assert.strictEqual(created.main, 'main.tex');
+    assert.deepStrictEqual((await app.projects.listFiles(created.id)).map((f) => f.path), ['custom.cls', 'figs/a.png', 'main.tex']);
+    const folder = fake.vscode.workspace.workspaceFolders.find((f) => f.uri.scheme === 'texforge');
+    assert.strictEqual(folder.uri.authority, created.id, 'the project is opened as a workspace folder');
+
+    // --- a .zip upload (template from a journal)
+    const zipPath = path.join(tmp, 'thesis.zip');
+    fs.writeFileSync(zipPath, writeZip([{ path: 'thesis/main.tex', data: Buffer.from('\\documentclass{book}') }, { path: 'thesis/refs.bib', data: Buffer.from('@book{a}') }]));
+    fake.state.openDialog = [fake.vscode.Uri.file(zipPath)];
+    fake.state.inputs = ['From zip'];
+    await fake.state.commands['texforge.importToShared']();
+    const list = await (await fetch(`${base}/api/projects`, { headers: { Authorization: `Bearer ${token}` } })).json();
+    assert.ok(list.find((p) => p.name === 'From zip'));
+
+    // --- add loose files (an image, a PDF figure, a .bib) to the current project
+    const pdfAsset = path.join(tmp, 'figure.pdf'); fs.writeFileSync(pdfAsset, '%PDF-1.4 fake');
+    const bib = path.join(tmp, 'refs.bib'); fs.writeFileSync(bib, '@book{x}');
+    fake.state.openDialog = [fake.vscode.Uri.file(pdfAsset), fake.vscode.Uri.file(bib)];
+    await fake.state.commands['texforge.importFiles']();
+    assert.deepStrictEqual((await app.projects.listFiles(created.id)).map((f) => f.path).sort(), ['custom.cls', 'figs/a.png', 'figure.pdf', 'main.tex', 'refs.bib']);
+
+    // --- export sources
+    const out = path.join(tmp, 'export.zip');
+    fake.state.picks = ['Project sources (.zip)'];
+    fake.state.saveDialog = fake.vscode.Uri.file(out);
+    await fake.state.commands['texforge.exportProject']();
+    assert.deepStrictEqual(readZip(fs.readFileSync(out)).map((e) => e.name).sort(), ['custom.cls', 'figs/a.png', 'figure.pdf', 'main.tex', 'refs.bib']);
+
+    // --- copy, clear cache, stop
+    fake.state.inputs = ['My own copy'];
+    await fake.state.commands['texforge.copyProject']();
+    assert.ok((await (await fetch(`${base}/api/projects`, { headers: { Authorization: `Bearer ${token}` } })).json()).find((p) => p.name === 'My own copy'));
+    await fake.state.commands['texforge.clearCache']();
+    await fake.state.commands['texforge.stopCompile']();
+
+    // --- built-in PDF preview
+    if (hasLatexmk && spawnSync('pdftoppm', ['-v']).status !== null) {
+      const project = await mgr.project(created.id);
+      const result = await mgr.compile(project);
+      assert.strictEqual(result.hasPdf, true, JSON.stringify(result.diagnostics));
+      assert.strictEqual(await mgr.showPreview(project), true);
+      const panel = fake.state.panels[0];
+      assert.match(panel.webview.html, /Content-Security-Policy/);
+      assert.strictEqual(panel.posted[0].type, 'reset');
+      assert.strictEqual(panel.posted[0].count, 1);
+      const page = panel.posted.find((m) => m.type === 'page');
+      assert.deepStrictEqual([...Buffer.from(page.data, 'base64').subarray(1, 4)], [80, 78, 71]);
+      await mgr.showPreview(project); // second compile re-uses the same panel
+      assert.strictEqual(fake.state.panels.length, 1);
+    }
+  } finally {
+    Module._load = original;
+    if (mgr) mgr.projects.forEach((p) => p.dispose());
+    await app.stop();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -186,7 +186,14 @@ async function compileRemoteProject(rp) {
       setStatus('error', `${errors} error${errors === 1 ? '' : 's'}`);
       vscode.commands.executeCommand('workbench.actions.view.problems');
     }
-    if (result.hasPdf && result.pdfPath) await openPdf(result.pdfPath);
+    if (result.hasPdf && result.pdfPath) {
+      const viewer = cfg().get('pdfViewer');
+      if (viewer === 'external' || viewer === 'vscode-tab') await openPdf(result.pdfPath);
+      else if (viewer !== 'none') {
+        const shown = await remote.showPreview(rp);
+        if (!shown) await openPdf(result.pdfPath); // no page renderer on the server: fall back to a PDF app
+      }
+    }
   } catch (e) {
     setStatus('error', 'Failed');
     log(`Error: ${e.message}`);
@@ -252,6 +259,8 @@ async function compile() {
 }
 
 async function viewPdf() {
+  const rp = remote ? await remote.currentAsync().catch(() => null) : null;
+  if (rp) { await remote.showPreview(rp); return; }
   const target = await resolveTarget();
   if (!target) return;
   const pdf = path.join(target.root, target.main.replace(/\.[^./]+$/, '.pdf'));

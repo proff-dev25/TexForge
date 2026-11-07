@@ -56,6 +56,20 @@ class ServerClient {
     if (raw) return Buffer.from(await res.arrayBuffer());
     return res.json();
   }
+
+  /** Upload a binary body (a .zip) and return the JSON answer. */
+  async requestRaw(method, route, buffer) {
+    const base = this.base();
+    if (!base) throw new Error('Set "texforge.serverUrl" first.');
+    const token = await this.token();
+    let res;
+    try {
+      res = await fetch(`${base}${route}`, { method, headers: { 'Content-Type': 'application/zip', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: buffer });
+    } catch (e) { throw new Error(`Cannot reach the TexForge server at ${base}.`); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || `${res.status} ${res.statusText}`), { status: res.status });
+    return data;
+  }
 }
 
 // ------------------------------------------------------------------ one open project
@@ -367,6 +381,7 @@ class RemoteManager {
     this.projects = new Map();
     this.fs = new TexForgeFS(this);
     this.decorations = new Map(); // user id -> decoration type
+    this.previews = new Map(); // project id -> webview panel
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
     this.status.command = 'texforge.showCollaborators';
   }
@@ -584,6 +599,146 @@ class RemoteManager {
     vscode.window.showQuickPick(names.length ? names : ['Nobody else is online'], { placeHolder: `People in "${p.name}" right now` });
   }
 
+  // ---- built-in PDF preview (page images, no extra extension needed)
+  previewHtml(nonce) {
+    return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>
+ body{margin:0;background:var(--vscode-editor-background,#222);color:var(--vscode-foreground,#ddd);font-family:var(--vscode-font-family,sans-serif)}
+ #bar{position:sticky;top:0;z-index:1;display:flex;gap:8px;align-items:center;padding:6px 10px;background:var(--vscode-editorWidget-background,#333);border-bottom:1px solid #8884}
+ button{background:var(--vscode-button-secondaryBackground,#555);color:var(--vscode-button-secondaryForeground,#fff);border:0;border-radius:3px;padding:3px 10px;cursor:pointer}
+ #pages{display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px}
+ img{background:#fff;box-shadow:0 1px 6px #0006;max-width:none}
+ #msg{padding:20px;text-align:center;opacity:.8}
+</style></head><body>
+<div id="bar"><button id="out">-</button><button id="in">+</button><button id="fit">Fit width</button><span id="info"></span></div>
+<div id="msg">Compile to see the PDF.</div><div id="pages"></div>
+<script nonce="${nonce}">
+ let zoom = 100; let fit = true;
+ const pages = document.getElementById('pages'), info = document.getElementById('info'), msg = document.getElementById('msg');
+ function apply(){ document.querySelectorAll('img').forEach(i => { i.style.width = fit ? 'min(100%, 1100px)' : (zoom + '%'); }); }
+ document.getElementById('in').onclick = () => { fit = false; zoom = Math.min(400, zoom + 20); apply(); };
+ document.getElementById('out').onclick = () => { fit = false; zoom = Math.max(20, zoom - 20); apply(); };
+ document.getElementById('fit').onclick = () => { fit = true; apply(); };
+ window.addEventListener('message', (e) => {
+   const m = e.data;
+   if (m.type === 'reset') { pages.textContent = ''; msg.textContent = m.count ? '' : 'The PDF has no pages.'; info.textContent = m.count + ' page(s)'; }
+   if (m.type === 'page') { const img = document.createElement('img'); img.src = 'data:image/png;base64,' + m.data; img.alt = 'page ' + m.n; pages.appendChild(img); apply(); }
+   if (m.type === 'error') { msg.textContent = m.message; }
+ });
+</script></body></html>`;
+  }
+
+  async showPreview(project, { reveal = true } = {}) {
+    let panel = this.previews.get(project.id);
+    if (!panel) {
+      panel = vscode.window.createWebviewPanel('texforgePdf', `PDF: ${project.name}`, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true }, { enableScripts: true, retainContextWhenHidden: true });
+      panel.onDidDispose(() => this.previews.delete(project.id));
+      this.previews.set(project.id, panel);
+      panel.webview.html = this.previewHtml(require('node:crypto').randomBytes(12).toString('hex'));
+    } else if (reveal) panel.reveal(undefined, true);
+    try {
+      const info = await this.server.request('GET', `/api/projects/${project.id}/build/pages`);
+      panel.webview.postMessage({ type: 'reset', count: info.count });
+      for (let n = 1; n <= info.count; n += 1) {
+        const png = await this.server.request('GET', `/api/projects/${project.id}/build/page/${n}.png`, undefined, { raw: true });
+        if (!this.previews.has(project.id)) return false;
+        panel.webview.postMessage({ type: 'page', n, data: png.toString('base64') });
+      }
+      return true;
+    } catch (e) {
+      panel.webview.postMessage({ type: 'error', message: e.message });
+      return false;
+    }
+  }
+
+  // ---- import, export, copy, maintenance
+  async importToShared() {
+    if (!(await this.ensureSignedIn())) return;
+    const picked = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: true, canSelectMany: false, filters: { 'ZIP archive': ['zip'] }, openLabel: 'Upload as a shared project' });
+    if (!picked || !picked[0]) return;
+    try {
+      const src = picked[0].fsPath;
+      let zip;
+      if (fsNode.statSync(src).isDirectory()) {
+        const files = await core.collectProjectFiles(src);
+        if (!files.length) return vscode.window.showWarningMessage('TexForge: that folder has no files to upload.');
+        zip = core.writeZip(files.map((e) => ({ path: e.path, data: core.decodeEntry(e) })));
+      } else zip = fsNode.readFileSync(src);
+      const name = await vscode.window.showInputBox({ prompt: 'Project name', value: path.basename(src).replace(/\.zip$/i, ''), ignoreFocusOut: true });
+      if (!name) return undefined;
+      const p = await this.server.requestRaw('POST', `/api/projects/import-zip?name=${encodeURIComponent(name)}`, zip);
+      vscode.window.showInformationMessage(`TexForge: uploaded ${p.imported} file(s). Main file: ${p.main || 'none found'}.${p.skipped && p.skipped.length ? ` Skipped: ${p.skipped.join(', ')}` : ''}`);
+      this.addFolder(p.id, p.name);
+    } catch (e) { vscode.window.showErrorMessage(`TexForge: ${e.message}`); }
+    return undefined;
+  }
+
+  async importFiles() {
+    const p = await this.currentAsync();
+    if (!p) return vscode.window.showInformationMessage('TexForge: open a shared project first.');
+    if (p.role === 'viewer') return vscode.window.showWarningMessage('TexForge: you have view-only access to this project.');
+    const picked = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: true, openLabel: 'Add to the project' });
+    if (!picked || !picked.length) return undefined;
+    let n = 0;
+    try {
+      for (const u of picked) {
+        const bytes = fsNode.readFileSync(u.fsPath);
+        if (/\.zip$/i.test(u.fsPath)) { const r = await this.server.requestRaw('POST', `/api/projects/${p.id}/import-zip`, bytes); n += r.imported; continue; }
+        await this.server.request('PUT', `/api/projects/${p.id}/file`, core.encodeEntry(path.basename(u.fsPath), bytes));
+        n += 1;
+      }
+      await p.refresh();
+      this.fs.fire([{ type: vscode.FileChangeType.Created, uri: vscode.Uri.parse(`${SCHEME}://${p.id}/`) }]);
+      vscode.window.showInformationMessage(`TexForge: added ${n} file(s) to "${p.name}".`);
+    } catch (e) { vscode.window.showErrorMessage(`TexForge: ${e.message}`); }
+    return undefined;
+  }
+
+  async exportProject() {
+    const p = await this.currentAsync();
+    if (!p) return vscode.window.showInformationMessage('TexForge: open a shared project first.');
+    const pick = await vscode.window.showQuickPick([
+      { label: 'Project sources (.zip)', route: `/api/projects/${p.id}/archive.zip`, file: `${p.name}.zip`, ext: 'zip' },
+      { label: 'PDF', route: `/api/projects/${p.id}/build/pdf`, file: `${p.name}.pdf`, ext: 'pdf' },
+      { label: 'Build files: pdf, log, aux, bbl... (.zip)', route: `/api/projects/${p.id}/build/outputs.zip`, file: `${p.name}-output.zip`, ext: 'zip' },
+    ], { placeHolder: `Download from "${p.name}"` });
+    if (!pick) return undefined;
+    try {
+      const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(require('node:os').homedir(), pick.file.replace(/[^\w. -]+/g, '_'))), filters: { [pick.ext.toUpperCase()]: [pick.ext] } });
+      if (!target) return undefined;
+      await fsp.writeFile(target.fsPath, await this.server.request('GET', pick.route, undefined, { raw: true }));
+      vscode.window.showInformationMessage(`TexForge: saved ${target.fsPath}`);
+    } catch (e) { vscode.window.showErrorMessage(`TexForge: ${e.message}`); }
+    return undefined;
+  }
+
+  async copyProject() {
+    const p = await this.currentAsync();
+    if (!p) return vscode.window.showInformationMessage('TexForge: open a shared project first.');
+    const name = await vscode.window.showInputBox({ prompt: 'Name for your copy', value: `${p.name} (copy)`, ignoreFocusOut: true });
+    if (!name) return undefined;
+    try {
+      const copy = await this.server.request('POST', `/api/projects/${p.id}/copy`, { name });
+      this.addFolder(copy.id, copy.name);
+    } catch (e) { vscode.window.showErrorMessage(`TexForge: ${e.message}`); }
+    return undefined;
+  }
+
+  async stopCompile() {
+    const p = await this.currentAsync();
+    if (!p) return undefined;
+    try { await this.server.request('POST', `/api/projects/${p.id}/compile/cancel`, {}); vscode.window.showInformationMessage('TexForge: stop requested.'); } catch (e) { vscode.window.showErrorMessage(`TexForge: ${e.message}`); }
+    return undefined;
+  }
+
+  async clearCache() {
+    const p = await this.currentAsync();
+    if (!p) return undefined;
+    try { await this.server.request('POST', `/api/projects/${p.id}/clear-cache`, {}); vscode.window.showInformationMessage('TexForge: server build cache cleared.'); } catch (e) { vscode.window.showErrorMessage(`TexForge: ${e.message}`); }
+    return undefined;
+  }
+
   register(context) {
     context.subscriptions.push(
       vscode.workspace.registerFileSystemProvider(SCHEME, this.fs, { isCaseSensitive: true }),
@@ -600,6 +755,12 @@ class RemoteManager {
       vscode.commands.registerCommand('texforge.openProject', () => this.openProject()),
       vscode.commands.registerCommand('texforge.shareProject', () => this.shareProject()),
       vscode.commands.registerCommand('texforge.showCollaborators', () => this.showCollaborators()),
+      vscode.commands.registerCommand('texforge.importToShared', () => this.importToShared()),
+      vscode.commands.registerCommand('texforge.importFiles', () => this.importFiles()),
+      vscode.commands.registerCommand('texforge.exportProject', () => this.exportProject()),
+      vscode.commands.registerCommand('texforge.copyProject', () => this.copyProject()),
+      vscode.commands.registerCommand('texforge.stopCompile', () => this.stopCompile()),
+      vscode.commands.registerCommand('texforge.clearCache', () => this.clearCache()),
       { dispose: () => this.projects.forEach((p) => p.dispose()) },
     );
     this.attachAll();

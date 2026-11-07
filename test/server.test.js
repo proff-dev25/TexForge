@@ -438,3 +438,114 @@ test('wsclient: the Node WebSocket client (used by VS Code) talks to the server,
     ws.close();
   });
 });
+
+// ---------------------------------------------------------------- import / export / copy / stop / previews
+const { writeZip, readZip } = require('../src/core/zip');
+const hasPdftoppm = spawnSync('pdftoppm', ['-v']).status === 0 || spawnSync('pdftoppm', ['-h']).status !== null;
+
+async function rawPost(base, route, buf, token) {
+  const res = await fetch(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/zip', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: buf });
+  return { status: res.status, data: await res.json() };
+}
+
+test('import: a .zip becomes a project (template with class files, images, PDFs) and is detected correctly', async () => {
+  await withServer({}, async (base, app) => {
+    const t = await signUp(base, 'alice');
+    const zip = writeZip([
+      { path: 'my-template/paper.tex', data: Buffer.from('% !TEX program = xelatex\n\\documentclass{journal}\n\\usepackage{fontspec}\n\\begin{document}x\\end{document}') },
+      { path: 'my-template/journal.cls', data: Buffer.from('\\ProvidesClass{journal}') },
+      { path: 'my-template/figs/plot.pdf', data: Buffer.from('%PDF-1.4 fake') },
+      { path: 'my-template/figs/photo.png', data: Buffer.from([137, 80, 78, 71]) },
+      { path: 'my-template/__MACOSX/._x', data: Buffer.from('junk') },
+    ]);
+    const r = await rawPost(base, '/api/projects/import-zip?name=Journal%20paper', zip, t);
+    assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+    assert.strictEqual(r.data.name, 'Journal paper');
+    assert.strictEqual(r.data.main, 'paper.tex');
+    assert.strictEqual(r.data.engine, 'xelatex');
+    assert.strictEqual(r.data.imported, 4);
+    const files = (await call(base, 'GET', `/api/projects/${r.data.id}/files`, undefined, t)).data.map((f) => f.path);
+    assert.deepStrictEqual(files, ['figs/photo.png', 'figs/plot.pdf', 'journal.cls', 'paper.tex']);
+
+    // adding another zip to an existing project merges files
+    const more = await rawPost(base, `/api/projects/${r.data.id}/import-zip`, writeZip([{ path: 'refs.bib', data: Buffer.from('@book{a}') }]), t);
+    assert.strictEqual(more.data.imported, 1);
+    assert.strictEqual((await call(base, 'GET', `/api/projects/${r.data.id}/file?path=refs.bib`, undefined, t)).data.text, '@book{a}');
+
+    // bad input
+    assert.strictEqual((await rawPost(base, '/api/projects/import-zip', Buffer.from('nope'), t)).status, 400);
+    assert.strictEqual((await rawPost(base, '/api/projects/import-zip', zip)).status, 401);
+    // a viewer cannot import into someone else's project
+    const bob = await signUp(base, 'bobby');
+    await call(base, 'POST', `/api/projects/${r.data.id}/members`, { username: 'bobby', role: 'viewer' }, t);
+    assert.strictEqual((await rawPost(base, `/api/projects/${r.data.id}/import-zip`, zip, bob)).status, 403);
+  });
+});
+
+test('export: sources as .zip (with live edits) and copy project', async () => {
+  await withServer({}, async (base, app) => {
+    const t = await signUp(base, 'alice');
+    const pid = (await call(base, 'POST', '/api/projects', { name: 'Thesis', files: [{ path: 'main.tex', text: 'v1' }, { path: 'img/a.png', base64: Buffer.from([1, 2, 3]).toString('base64') }] }, t)).data.id;
+    // a live (not yet saved) edit must be in the export
+    await app.docs.open(pid, 'main.tex');
+    await app.docs.replaceText(pid, 'main.tex', 'v2 live');
+    const res = await fetch(`${base}/api/projects/${pid}/archive.zip`, { headers: { Authorization: `Bearer ${t}` } });
+    assert.strictEqual(res.headers.get('content-type'), 'application/zip');
+    assert.match(res.headers.get('content-disposition'), /Thesis\.zip/);
+    const entries = readZip(Buffer.from(await res.arrayBuffer()));
+    assert.strictEqual(entries.find((e) => e.name === 'main.tex').data.toString(), 'v2 live');
+    assert.deepStrictEqual([...entries.find((e) => e.name === 'img/a.png').data], [1, 2, 3]);
+    assert.strictEqual((await fetch(`${base}/api/projects/${pid}/archive.zip`)).status, 401);
+
+    // anyone with view access can copy (this is how a shared project becomes someone's own template)
+    const bob = await signUp(base, 'bobby');
+    await call(base, 'POST', `/api/projects/${pid}/members`, { username: 'bobby', role: 'viewer' }, t);
+    const copy = await call(base, 'POST', `/api/projects/${pid}/copy`, { name: 'My copy' }, bob);
+    assert.strictEqual(copy.status, 201);
+    assert.strictEqual(copy.data.role, 'owner');
+    assert.strictEqual((await call(base, 'GET', `/api/projects/${copy.data.id}/file?path=main.tex`, undefined, bob)).data.text, 'v2 live');
+    assert.strictEqual((await call(base, 'PUT', `/api/projects/${copy.data.id}/file`, { path: 'main.tex', text: 'changed in copy' }, bob)).status, 200);
+    assert.strictEqual((await call(base, 'GET', `/api/projects/${pid}/file?path=main.tex`, undefined, t)).data.text, 'v2 live');
+  });
+});
+
+test('outputs, clear cache, page previews and stopping a compile', { skip: !hasLatexmk }, async () => {
+  await withServer({}, async (base, app) => {
+    const t = await signUp(base, 'alice');
+    const pid = (await call(base, 'POST', '/api/projects', { name: 'Doc', files: [{ path: 'main.tex', text: DOC }] }, t)).data.id;
+    assert.strictEqual((await fetch(`${base}/api/projects/${pid}/build/outputs.zip`, { headers: { Authorization: `Bearer ${t}` } })).status, 404);
+    assert.strictEqual((await call(base, 'POST', `/api/projects/${pid}/compile`, {}, t)).data.ok, true);
+
+    const out = await fetch(`${base}/api/projects/${pid}/build/outputs.zip`, { headers: { Authorization: `Bearer ${t}` } });
+    const names = readZip(Buffer.from(await out.arrayBuffer())).map((e) => e.name).sort();
+    assert.ok(names.includes('main.pdf') && names.includes('main.log') && names.includes('main.aux'), names.join());
+
+    if (hasPdftoppm) {
+      const pages = await fetch(`${base}/api/projects/${pid}/build/pages`, { headers: { Authorization: `Bearer ${t}` } });
+      const info = await pages.json();
+      assert.strictEqual(info.count, 1);
+      const png = await fetch(`${base}/api/projects/${pid}/build/page/1.png`, { headers: { Authorization: `Bearer ${t}` } });
+      assert.strictEqual(png.headers.get('content-type'), 'image/png');
+      assert.deepStrictEqual([...Buffer.from(await png.arrayBuffer()).subarray(1, 4)], [80, 78, 71]);
+      assert.strictEqual((await fetch(`${base}/api/projects/${pid}/build/page/9.png`, { headers: { Authorization: `Bearer ${t}` } })).status, 404);
+    }
+
+    assert.strictEqual((await call(base, 'POST', `/api/projects/${pid}/clear-cache`, {}, t)).status, 200);
+    assert.strictEqual((await fetch(`${base}/api/projects/${pid}/build/pdf`, { headers: { Authorization: `Bearer ${t}` } })).status, 404);
+    assert.strictEqual((await call(base, 'POST', `/api/projects/${pid}/compile`, {}, t)).data.ok, true, 'compiles again after clearing the cache');
+
+    // an endless document can be stopped
+    await call(base, 'PUT', `/api/projects/${pid}/file`, { path: 'main.tex', text: '\\documentclass{article}\\begin{document}\\def\\a{\\a}\\a\\end{document}' }, t);
+    const started = Date.now();
+    const pending = call(base, 'POST', `/api/projects/${pid}/compile`, {}, t);
+    for (let i = 0; i < 100 && !app.runner.isRunning(pid); i += 1) await new Promise((r) => setTimeout(r, 30));
+    assert.ok(app.runner.isRunning(pid));
+    assert.strictEqual((await call(base, 'POST', `/api/projects/${pid}/compile`, {}, t)).status, 409, 'a second compile of the same project is refused');
+    assert.strictEqual((await call(base, 'POST', `/api/projects/${pid}/compile/cancel`, {}, t)).data.stopped, true);
+    const result = (await pending).data;
+    assert.strictEqual(result.cancelled, true);
+    assert.strictEqual(result.ok, false);
+    assert.ok(Date.now() - started < 20000);
+    assert.match(result.diagnostics[0].message, /stopped/i);
+  });
+});

@@ -80,3 +80,56 @@ test('CLI: sign in, create, clone, edit, push, compile on the server, pull, shar
     assert.notStrictEqual((await cli(['projects'], env)).code, 0);
   } finally { await app.stop(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('CLI: import a template folder and a zip, export sources and outputs, copy, clear cache', async () => {
+  const { writeZip, readZip } = require('../src/core/zip');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-cli2-'));
+  const app = createServer({ port: 0, host: '127.0.0.1', dataDir: path.join(tmp, 'data'), homeDir: path.join(tmp, 'home'), loginAttemptsPerMin: 1000 });
+  const addr = await app.start();
+  const server = `http://127.0.0.1:${addr.port}`;
+  const env = { TEXFORGE_CONFIG_DIR: path.join(tmp, 'cfg'), TEXFORGE_PASSWORD: 'password123' };
+  try {
+    await cli(['register', '--server', server, '--username', 'alice'], env);
+
+    // a customised template folder with a class file, a bibliography, an image and a PDF figure
+    const dir = path.join(tmp, 'journal');
+    fs.mkdirSync(path.join(dir, 'figs'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'main.tex'), '\\documentclass{article}\n\\begin{document}\nCustom template\n\\end{document}\n');
+    fs.writeFileSync(path.join(dir, 'custom.sty'), '% my package');
+    fs.writeFileSync(path.join(dir, 'figs', 'a.png'), Buffer.from([137, 80, 78, 71]));
+    fs.writeFileSync(path.join(dir, 'figs', 'b.pdf'), '%PDF-1.4 fake');
+    fs.writeFileSync(path.join(dir, 'main.aux'), 'generated');
+    let r = await cli(['import', dir], env);
+    assert.strictEqual(r.code, 0, r.err);
+    assert.match(r.out, /Imported 4 file\(s\) as "journal"/);
+    const pid = /\(([a-f0-9]+)\)/.exec(r.out)[1];
+    assert.deepStrictEqual((await app.projects.listFiles(pid)).map((f) => f.path), ['custom.sty', 'figs/a.png', 'figs/b.pdf', 'main.tex']);
+
+    // a zip file
+    const zipPath = path.join(tmp, 'thesis.zip');
+    fs.writeFileSync(zipPath, writeZip([{ path: 'thesis/main.tex', data: Buffer.from('\\documentclass{book}') }]));
+    r = await cli(['import', zipPath, '--name', 'My thesis'], env);
+    assert.match(r.out, /Imported 1 file\(s\) as "My thesis"/);
+
+    // export sources
+    const out = path.join(tmp, 'sources.zip');
+    r = await cli(['export', pid, '--out', out], env);
+    assert.strictEqual(r.code, 0, r.err);
+    assert.deepStrictEqual(readZip(fs.readFileSync(out)).map((e) => e.name).sort(), ['custom.sty', 'figs/a.png', 'figs/b.pdf', 'main.tex']);
+
+    // copy
+    r = await cli(['projects', 'copy', pid, '--name', 'Journal v2'], env);
+    assert.match(r.out, /Copied to "Journal v2"/);
+
+    if (hasLatexmk) {
+      r = await cli(['compile', '--project', pid, '--out', path.join(tmp, 'o.pdf')], env);
+      assert.strictEqual(r.code, 0, r.out + r.err);
+      r = await cli(['export', pid, '--outputs', '--out', path.join(tmp, 'outputs.zip')], env);
+      assert.ok(readZip(fs.readFileSync(path.join(tmp, 'outputs.zip'))).some((e) => e.name === 'main.pdf'));
+    }
+    r = await cli(['clear-cache', pid], env);
+    assert.match(r.out, /deleted/);
+    r = await cli(['stop', pid], env);
+    assert.strictEqual(r.code, 0);
+  } finally { await app.stop(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

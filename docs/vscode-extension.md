@@ -40,6 +40,11 @@ Open a folder with `.tex` files and press `Ctrl+Alt+B`. With `texforge.mode: aut
 | TexForge: Open Shared Project | Browse, create or join a shared project |
 | TexForge: Share Project | Invite people or copy a link |
 | TexForge: Show Collaborators | Who is online and where |
+| TexForge: Upload Folder or Zip as Shared Project | Import a local folder or .zip (any template) as a new shared project |
+| TexForge: Add Files to Shared Project | Add images, PDFs, .bib/.cls/.sty files or zips |
+| TexForge: Download Project, PDF or Build Files | Save sources (.zip), the PDF or build files to disk |
+| TexForge: Make a Copy of Shared Project | Your own copy (use any shared project as a template) |
+| TexForge: Stop Compile / Clear Server Build Cache | Maintenance |
 | TexForge: Set Server Token | Paste a token manually |
 
 ## Settings
@@ -59,7 +64,8 @@ Open a folder with `.tex` files and press `Ctrl+Alt+B`. With `texforge.mode: aut
 For shared projects the main file and engine are project settings shared with everyone (change them in the web UI).
 
 ## PDF viewing
-VS Code has no built-in PDF viewer. In `auto` mode TexForge uses the *vscode-pdf* extension (`tomoki1207.pdf`) in a side tab if installed, otherwise your system PDF app. Most viewers reload the file when it changes.
+- **Shared projects:** the PDF opens in a built-in preview panel beside the editor (page images rendered on the server; zoom and fit-width buttons). It refreshes after every compile. For full quality, text selection or search, use *Download Project, PDF or Build Files* or set `texforge.pdfViewer` to `external`.
+- **Local folders:** VS Code has no built-in PDF viewer. In `auto` mode TexForge uses the *vscode-pdf* extension (`tomoki1207.pdf`) in a side tab if installed, otherwise your system PDF app. Most viewers reload the file when it changes.
 
 ## Snippets
 `fig`, `tab`, `eq`, `align`, `itemize`, `enum`, `frame`, `sec`, `lst`, `cite`, `ref`.

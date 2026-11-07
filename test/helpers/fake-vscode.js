@@ -25,7 +25,7 @@ function parseUri(s) {
 const DEFAULTS = { mode: 'local', engine: 'auto', mainFile: '', openPdf: 'never', pdfViewer: 'none', timeoutSeconds: 120, serverUrl: '' };
 
 function createFake({ settings = {}, secrets = {} } = {}) {
-  const state = { diagnostics: new Map(), opened: [], docs: [], decorations: [], messages: [], statusTexts: [], provider: null, commands: {}, applied: 0 };
+  const state = { openDialog: [], saveDialog: null, inputs: [], picks: [], panels: [], diagnostics: new Map(), opened: [], docs: [], decorations: [], messages: [], statusTexts: [], provider: null, commands: {}, applied: 0 };
   const onOpen = new EventEmitter();
   const onChange = new EventEmitter();
   const onSelection = new EventEmitter();
@@ -70,7 +70,16 @@ function createFake({ settings = {}, secrets = {} } = {}) {
       showInformationMessage: async (m) => { state.messages.push(m); return undefined; },
       showWarningMessage: async (m) => { state.messages.push(m); return undefined; },
       showErrorMessage: async (m) => { state.messages.push(m); return undefined; },
-      showQuickPick: async () => undefined, showInputBox: async () => undefined, showTextDocument: async () => undefined,
+      showQuickPick: async (items) => { const want = state.picks.shift(); if (want === undefined) return undefined; return typeof want === 'function' ? want(items) : items.find((i) => (i.label || i) === want); },
+      showInputBox: async () => state.inputs.shift(),
+      showOpenDialog: async () => state.openDialog,
+      showSaveDialog: async () => state.saveDialog,
+      showTextDocument: async () => undefined,
+      createWebviewPanel: (type, title) => {
+        const panel = { type, title, posted: [], disposeHandlers: [], webview: { html: '', cspSource: 'csp', postMessage(m) { panel.posted.push(m); return true; } }, reveal() {}, dispose() { panel.disposeHandlers.forEach((f) => f()); }, onDidDispose(fn) { panel.disposeHandlers.push(fn); } };
+        state.panels.push(panel);
+        return panel;
+      },
       onDidChangeTextEditorSelection: onSelection.event,
       onDidChangeActiveTextEditor: () => ({ dispose() {} }),
       onDidChangeVisibleTextEditors: () => ({ dispose() {} }),

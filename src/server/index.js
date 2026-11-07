@@ -14,6 +14,7 @@ const { Projects } = require('./projects');
 const { DocStore, Hub } = require('./collab');
 const { Runner } = require('./runner');
 const { upgrade } = require('./ws');
+const { writeZip, zipToEntries } = require('../core/zip');
 
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
 const MIME = {
@@ -108,6 +109,20 @@ function createServer(userConfig = {}) {
     });
   }
 
+  function readRaw(req) {
+    return new Promise((resolve, reject) => {
+      let size = 0;
+      const chunks = [];
+      req.on('data', (c) => {
+        size += c.length;
+        if (config.maxBodyBytes > 0 && size > config.maxBodyBytes) { reject(new HttpError(413, 'Upload too large')); req.destroy(); return; }
+        chunks.push(c);
+      });
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
+  }
+
   function originAllowed(req) {
     const origin = req.headers.origin;
     if (!origin) return true;
@@ -161,7 +176,7 @@ function createServer(userConfig = {}) {
 
   // ---------- route table ----------
   const routes = [];
-  const route = (method, pattern, handler, opts = {}) => routes.push({ method, re: new RegExp(`^${pattern}$`), handler, public: Boolean(opts.public) });
+  const route = (method, pattern, handler, opts = {}) => routes.push({ method, re: new RegExp(`^${pattern}$`), handler, public: Boolean(opts.public), raw: Boolean(opts.raw) });
 
   // --- public info ---
   route('GET', '/api/health', async () => ({ ok: true, name: 'texforge', version: core.VERSION }), { public: true });
@@ -379,7 +394,14 @@ function createServer(userConfig = {}) {
     let engine = body.engine && body.engine !== 'auto' ? body.engine : (meta.engine && meta.engine !== 'auto' ? meta.engine : core.detectEngine(mainText));
     if (!config.engines.includes(engine)) throw new HttpError(400, `Engine "${engine}" is not enabled on this server. Available: ${config.engines.join(', ')}`);
     const dir = await projects.syncCompileDir(pid);
-    const result = await runner.compile(user.id, { dir, main, engine, shellEscape: body.shellEscape !== false });
+    if (runner.isRunning(pid)) throw new HttpError(409, 'This project is already compiling. Wait for it to finish or stop it.');
+    let result;
+    try {
+      result = await runner.compile(user.id, { dir, main, engine, shellEscape: body.shellEscape !== false, key: pid });
+    } catch (e) {
+      if (e.code !== 'CANCELLED') throw e;
+      return { ok: false, hasPdf: false, cancelled: true, main, engine, timedOut: false, durationMs: 0, log: '', pdfUrl: null, diagnostics: [{ severity: 'error', file: null, line: null, context: null, count: 1, message: 'Compilation was stopped.', hint: null }] };
+    }
     meta.lastBuild = { main, at: new Date().toISOString(), ok: result.ok };
     await projects.saveMeta(meta);
     const errors = result.diagnostics.filter((d) => d.severity === 'error').length;
@@ -387,11 +409,70 @@ function createServer(userConfig = {}) {
     console.log(JSON.stringify({ t: new Date().toISOString(), evt: 'compile', project: pid, user: user.username, engine, ok: result.ok, ms: result.durationMs, mode: config.compiler }));
     return {
       ok: result.ok, hasPdf: result.hasPdf, main, engine, timedOut: result.timedOut, durationMs: result.durationMs,
-      diagnostics: result.diagnostics, log: result.log,
+      cancelled: Boolean(result.cancelled), diagnostics: result.diagnostics, log: result.log,
       pdfUrl: result.hasPdf ? `/api/projects/${pid}/build/pdf?v=${Date.parse(meta.lastBuild.at)}` : null,
       at: meta.lastBuild.at,
     };
   });
+
+
+  // --- stop, clean, copy, import/export ---
+  route('POST', '/api/projects/([a-f0-9]+)/compile/cancel', async ({ user, params }) => {
+    requireProject(params[0], user, 'viewer');
+    return { stopped: runner.cancel(params[0]) };
+  });
+
+  route('POST', '/api/projects/([a-f0-9]+)/clear-cache', async ({ user, params }) => {
+    requireProject(params[0], user, 'editor');
+    if (runner.isRunning(params[0])) throw new HttpError(409, 'Stop the running compile first.');
+    await fsp.rm(projects.compileDir(params[0]), { recursive: true, force: true });
+    await fsp.mkdir(projects.compileDir(params[0]), { recursive: true });
+    const meta = projects.get(params[0]);
+    meta.lastBuild = null;
+    await projects.saveMeta(meta);
+    return { ok: true };
+  });
+
+  route('POST', '/api/projects/([a-f0-9]+)/copy', async ({ user, params, body }) => {
+    const meta = requireProject(params[0], user, 'viewer');
+    await docs.flushProject(params[0]);
+    const entries = await projects.exportEntries(params[0]);
+    const copy = await projects.create(user, String(body.name || `${meta.name} (copy)`), entries);
+    copy.main = meta.main; copy.engine = meta.engine || 'auto';
+    await projects.saveMeta(copy);
+    return { status: 201, body: projects.details(copy.id, user.id) };
+  });
+
+  async function entriesFromZip(buf) {
+    try {
+      return zipToEntries(buf, { allowLatexmkrc: config.allowLatexmkrc, maxTotalBytes: config.limits.maxTotalBytes });
+    } catch (e) {
+      throw new HttpError(400, e.code === 'BAD_ZIP' ? e.message : 'Could not read that .zip file.');
+    }
+  }
+
+  route('POST', '/api/projects/import-zip', async ({ user, body, query }) => {
+    const { entries, skipped } = await entriesFromZip(body);
+    if (!entries.length) throw new HttpError(400, 'The .zip file contains no usable files.');
+    let meta;
+    try { meta = await projects.create(user, query.get('name') || 'Imported project', entries); } catch (e) { throw new HttpError(e.code === 'INVALID_PROJECT' ? 400 : 500, e.message); }
+    const tex = entries.filter((e) => /\.(tex|ltx)$/i.test(e.path));
+    meta.main = core.detectMainFile(tex) || '';
+    meta.engine = meta.main ? core.detectEngine((tex.find((e) => e.path === meta.main) || {}).text || '') : 'auto';
+    await projects.saveMeta(meta);
+    return { status: 201, body: { ...projects.details(meta.id, user.id), imported: entries.length, skipped } };
+  }, { raw: true });
+
+  route('POST', '/api/projects/([a-f0-9]+)/import-zip', async ({ user, params, body }) => {
+    requireProject(params[0], user, 'editor');
+    const { entries, skipped } = await entriesFromZip(body);
+    let valid;
+    try { valid = core.validateEntries(entries, config.limits, { allowLatexmkrc: config.allowLatexmkrc }); } catch (e) { throw new HttpError(400, e.message); }
+    for (const e of valid) await writeEntry(params[0], e);
+    const meta = projects.get(params[0]);
+    if (!meta.main) { meta.main = core.detectMainFile(valid.filter((e) => /\.(tex|ltx)$/i.test(e.path))) || ''; await projects.saveMeta(meta); }
+    return { imported: valid.length, skipped };
+  }, { raw: true });
 
   // --- stateless compile (CLI/extension without a saved project) ---
   route('POST', '/api/compile', async ({ user, body, req }) => {
@@ -432,8 +513,58 @@ function createServer(userConfig = {}) {
     fs.createReadStream(file).pipe(res);
   }
 
+  function sendBuffer(res, buf, type, name) {
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': buf.length, 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'private, no-store' });
+    res.end(buf);
+  }
+
   // binary routes write directly to `res`
   const rawRoutes = [
+    { re: /^\/api\/projects\/([a-f0-9]+)\/archive\.zip$/, handler: async (req, res, user, m) => {
+      const meta = requireProject(m[1], user, 'viewer');
+      await docs.flushProject(m[1]);
+      const entries = (await projects.exportEntries(m[1])).map((e) => ({ path: e.path, data: core.decodeEntry(e) }));
+      sendBuffer(res, writeZip(entries), 'application/zip', `${meta.name.replace(/[^\w.-]+/g, '_') || 'project'}.zip`);
+    } },
+    { re: /^\/api\/projects\/([a-f0-9]+)\/build\/outputs\.zip$/, handler: async (req, res, user, m) => {
+      const meta = requireProject(m[1], user, 'viewer');
+      if (!meta.lastBuild) throw new HttpError(404, 'This project has not been compiled yet.');
+      const main = meta.lastBuild.main;
+      const base = path.posix.basename(main).replace(/\.[^./]+$/, '');
+      const dirRel = path.posix.dirname(main);
+      const dir = path.join(projects.compileDir(m[1]), ...(dirRel === '.' ? [] : dirRel.split('/')));
+      const wanted = /\.(pdf|log|aux|bbl|blg|toc|out|lof|lot|bcf|nav|snm|vrb|idx|ind|ilg|glo|gls|fls|fdb_latexmk|run\.xml|synctex\.gz)$/;
+      const entries = [];
+      for (const name of await fsp.readdir(dir).catch(() => [])) {
+        if (name.startsWith(base) && wanted.test(name)) entries.push({ path: name, data: await fsp.readFile(path.join(dir, name)) });
+      }
+      if (!entries.length) throw new HttpError(404, 'No build output available. Compile the project.');
+      sendBuffer(res, writeZip(entries), 'application/zip', `${base}-output.zip`);
+    } },
+    { re: /^\/api\/projects\/([a-f0-9]+)\/build\/pages$/, handler: async (req, res, user, m) => {
+      const meta = requireProject(m[1], user, 'viewer');
+      if (!meta.lastBuild) throw new HttpError(404, 'This project has not been compiled yet.');
+      const dir = projects.compileDir(m[1]);
+      const stamp = path.join(dir, '.pages', '.stamp');
+      const wantStamp = meta.lastBuild.at;
+      let count;
+      const have = fs.existsSync(stamp) ? await fsp.readFile(stamp, 'utf8') : '';
+      if (have.startsWith(`${wantStamp}|`)) count = Number(have.split('|')[1]);
+      else {
+        const main = meta.lastBuild.main;
+        const pdfRel = path.posix.join(path.posix.dirname(main), `${path.posix.basename(main).replace(/\.[^./]+$/, '')}.pdf`);
+        count = (await runner.renderPages(user.id, { dir, pdfRel })).count;
+        await fsp.writeFile(stamp, `${wantStamp}|${count}`);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ count, at: wantStamp }));
+    } },
+    { re: /^\/api\/projects\/([a-f0-9]+)\/build\/page\/(\d+)\.png$/, handler: async (req, res, user, m) => {
+      requireProject(m[1], user, 'viewer');
+      const file = path.join(projects.compileDir(m[1]), '.pages', `page-${Number(m[2])}.png`);
+      if (!fs.existsSync(file)) throw new HttpError(404, 'Page not available. Request /build/pages first.');
+      await sendFile(res, file, 'image/png', `page-${m[2]}.png`);
+    } },
     { re: /^\/api\/jobs\/([a-f0-9]{32})\/(pdf|log)$/, handler: async (req, res, user, m) => {
       const job = tmpJobs.get(m[1]);
       if (!job || job.expires < Date.now() || job.userId !== user.id) throw new HttpError(404, 'Job not found or expired. Compile again.');
@@ -497,7 +628,9 @@ function createServer(userConfig = {}) {
         if (!match) throw new HttpError(404, 'Unknown API route');
         if (!match.public && !user) throw new HttpError(401, 'Please sign in.');
         let body = {};
-        if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
+        if (match.raw) {
+          body = await readRaw(req);
+        } else if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
           const type = String(req.headers['content-type'] || '');
           if (!type.includes('application/json') && Number(req.headers['content-length'] || 0) > 0) throw new HttpError(415, 'Content-Type must be application/json');
           body = await readBody(req);

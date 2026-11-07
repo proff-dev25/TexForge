@@ -7,7 +7,7 @@ ARG WITH_MINTED=1
 ARG WITH_CJK=0
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends nodejs ca-certificates fontconfig fonts-noto-core gnuplot-nox \
+ && apt-get install -y --no-install-recommends nodejs ca-certificates fontconfig fonts-noto-core gnuplot-nox poppler-utils \
  && if [ "$WITH_MINTED" = "1" ]; then apt-get install -y --no-install-recommends python3-pygments; fi \
  && if [ "$WITH_CJK" = "1" ]; then apt-get install -y --no-install-recommends fonts-noto-cjk; fi \
  && fc-cache -f \

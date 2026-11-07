@@ -98,6 +98,7 @@ async function compileProject(opts) {
     homeDir,
     extraEnv = {},
     latexmkPath,
+    onSpawn,
   } = opts;
   const main = sanitizeRelativePath(opts.main);
   const absMain = path.join(dir, ...main.split('/'));
@@ -121,6 +122,7 @@ async function compileProject(opts) {
   let stdout = '';
   let stderr = '';
   let timedOut = false;
+  let cancelled = false;
   let spawnError = null;
 
   const exitCode = await new Promise((resolve) => {
@@ -137,6 +139,7 @@ async function compileProject(opts) {
       resolve(-1);
       return;
     }
+    if (onSpawn) onSpawn(() => { cancelled = true; killTree(child); });
     const cap = (s, chunk) => (s.length > 2_000_000 ? s : s + chunk.toString('utf8'));
     child.stdout.on('data', (c) => { stdout = cap(stdout, c); });
     child.stderr.on('data', (c) => { stderr = cap(stderr, c); });
@@ -182,6 +185,9 @@ async function compileProject(opts) {
       hint: 'Look for an infinite loop, a huge TikZ/pgfplots figure, or very slow package setup. Simplify and retry.',
     });
   }
+  if (cancelled) {
+    diagnostics.unshift({ severity: 'error', file: null, line: null, context: null, count: 1, message: 'Compilation was stopped.', hint: null });
+  }
   const hasPdf = fs.existsSync(absPdf);
   const hasError = diagnostics.some((d) => d.severity === 'error');
   if (!hasPdf && !hasError && !timedOut) {
@@ -193,9 +199,10 @@ async function compileProject(opts) {
   }
 
   return {
-    ok: exitCode === 0 && hasPdf && !hasError && !timedOut,
+    ok: exitCode === 0 && hasPdf && !hasError && !timedOut && !cancelled,
     exitCode,
     timedOut,
+    cancelled,
     hasPdf,
     main,
     engine,

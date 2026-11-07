@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Downloads the browser libraries (CodeMirror, JSZip) into public/vendor so the web UI works offline.
+ * Downloads the browser libraries (CodeMirror) into public/vendor so the web UI works offline.
  * The Docker image runs this at build time. If it cannot download, the UI falls back to cdnjs at runtime.
  */
 const fs = require('node:fs');
@@ -14,7 +14,6 @@ const FILES = {
   'codemirror.min.css': 'codemirror/5.65.16/codemirror.min.css',
   'stex.min.js': 'codemirror/5.65.16/mode/stex/stex.min.js',
   'material-darker.min.css': 'codemirror/5.65.16/theme/material-darker.min.css',
-  'jszip.min.js': 'jszip/3.10.1/jszip.min.js',
 };
 
 (async () => {

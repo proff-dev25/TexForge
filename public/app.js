@@ -82,7 +82,6 @@
     ]);
     const cm = await loadAsset('codemirror.min.js', 'codemirror/5.65.16/codemirror.min.js');
     if (cm) await loadAsset('stex.min.js', 'codemirror/5.65.16/mode/stex/stex.min.js');
-    await loadAsset('jszip.min.js', 'jszip/3.10.1/jszip.min.js');
   }
 
   // ---------- HTTP ----------
@@ -99,6 +98,18 @@
       throw new Error((data && data.error) || `${res.status} ${res.statusText}`);
     }
     return data;
+  }
+
+  async function apiRaw(route, buffer) {
+    const res = await fetch(route, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/zip' }, body: buffer });
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* empty */ }
+    if (!res.ok) throw new Error((data && data.error) || `${res.status} ${res.statusText}`);
+    return data;
+  }
+  function downloadUrl(url) {
+    const a = el('a', { href: url });
+    document.body.append(a); a.click(); a.remove();
   }
 
   // ---------- accounts ----------
@@ -172,6 +183,7 @@
       } else {
         actions.append(el('button', { class: 'btn small', textContent: 'Leave', onclick: async (e) => { e.stopPropagation(); if (confirm(`Leave "${p.name}"?`)) { await api('DELETE', `/api/projects/${p.id}/members/${state.user.id}`); showDashboard(); } } }));
       }
+      actions.append(el('button', { class: 'btn small', textContent: 'Copy', title: 'Make your own copy (use any shared project as a template)', onclick: (e) => { e.stopPropagation(); copyProject(p.id, p.name).catch((err) => toast(err.message)); } }));
       grid.append(el('div', { class: 'project-card', onclick: () => { location.hash = `#/p/${p.id}`; } },
         el('h3', { textContent: p.name, title: p.name }),
         el('div', { class: 'meta', textContent: `${p.role === 'owner' ? 'Owned by you' : `${p.owner ? p.owner.username : 'someone'} - you can ${p.role === 'editor' ? 'edit' : 'view'}`} - ${p.memberCount} ${p.memberCount === 1 ? 'person' : 'people'}` }),
@@ -332,8 +344,8 @@
       case 'user-left': state.users.delete(m.conn); clearRemoteMark(m.conn); renderPresence(); break;
       case 'doc': onDoc(m); break;
       case 'open-failed': state.wantOpen.delete(m.path); toast(m.message); break;
-      case 'ack': { const s = state.sessions.get(m.path); if (s) { s.ot.ack(m.version); updateSaveState(); } break; }
-      case 'op': { const s = state.sessions.get(m.path); if (s) { s.ot.remote(m.op, m.version); updateSaveState(); } break; }
+      case 'ack': { const s = state.sessions.get(m.path); if (s) { s.ot.ack(m.version); updateSaveState(); scheduleAuto(); } break; }
+      case 'op': { const s = state.sessions.get(m.path); if (s) { s.ot.remote(m.op, m.version); updateSaveState(); scheduleAuto(); } break; }
       case 'resync': { const s = state.sessions.get(m.path); if (s) { s.ot.resync(m.version, m.text); toast('Your editor was re-synchronised with the server.'); } break; }
       case 'doc-closed': closeSession(m.path); break;
       case 'presence': onPresence(m); break;
@@ -422,6 +434,10 @@
     try {
       const f = await api('GET', `/api/projects/${state.project.id}/file?path=${encodeURIComponent(path)}`);
       if (mime && f.base64) view.append(el('img', { alt: path, src: `data:${mime};base64,${f.base64}` }));
+      if (ext(path) === 'pdf' && f.base64) {
+        const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))], { type: 'application/pdf' }));
+        view.append(el('iframe', { src: url, title: path, className: 'asset-pdf' }));
+      }
       view.append(el('div', { textContent: `${path} is a binary file (${Math.round((state.files.get(path).size || 0) / 1024)} KB) and cannot be edited here.` }));
     } catch (e) { view.append(el('div', { textContent: e.message })); }
   }
@@ -492,16 +508,23 @@
   }
 
   // ---------- importing ----------
-  async function importZip(file) {
-    if (!window.JSZip) throw new Error('Zip support could not be loaded. Connect to the internet once, or vendor it (docs/web-ui.md).');
-    const zip = await window.JSZip.loadAsync(file);
-    const items = [];
-    zip.forEach((p, z) => { if (!z.dir && !p.startsWith('__MACOSX/') && !p.split('/').pop().startsWith('._') && p.split('/').pop() !== '.DS_Store') items.push([p, z]); });
-    const tops = new Set(items.map(([p]) => p.split('/')[0]));
-    const strip = tops.size === 1 && items.every(([p]) => p.includes('/')) ? `${[...tops][0]}/` : '';
-    const out = [];
-    for (const [p, z] of items) { const rel = strip ? p.slice(strip.length) : p; out.push(entryFromBytes(rel, await z.async('uint8array'))); }
-    return { files: out, name: file.name.replace(/\.zip$/i, '') };
+  /** Zip files are unpacked by the server (so templates import the same way from the web, CLI and VS Code). */
+  async function uploadZip(file, forNewProject) {
+    const buffer = await file.arrayBuffer();
+    if (forNewProject) {
+      const name = encodeURIComponent($('newName').value || file.name.replace(/\.zip$/i, ''));
+      const p = await apiRaw(`/api/projects/import-zip?name=${name}`, buffer);
+      $('newDialog').close();
+      if (p.skipped && p.skipped.length) toast(`Skipped: ${p.skipped.join(', ')}`, 6000);
+      location.hash = `#/p/${p.id}`;
+      return;
+    }
+    if (!state.project || state.project.role === 'viewer') throw new Error('You have view-only access.');
+    const r = await apiRaw(`/api/projects/${state.project.id}/import-zip`, buffer);
+    await refreshTree();
+    const detail = await api('GET', `/api/projects/${state.project.id}`);
+    state.project.main = detail.main; renderMainSelect(); renderFileList();
+    toast(`Imported ${r.imported} file(s)${r.skipped && r.skipped.length ? `, skipped ${r.skipped.length}` : ''}`);
   }
   async function entriesFromFileList(list) {
     const arr = [...list];
@@ -586,14 +609,14 @@
     if (state.compiling || !state.project) return;
     state.compiling = true;
     const btn = $('btnCompile');
-    btn.disabled = true; btn.textContent = 'Compiling...';
+    btn.disabled = true; btn.textContent = 'Compiling...'; $('btnStop').hidden = false;
     setStatus('Compiling...');
     try {
       const r = await api('POST', `/api/projects/${state.project.id}/compile`, { main: state.project.main || undefined, engine: $('engine').value === 'auto' ? undefined : $('engine').value });
       renderResult(r);
       const errs = r.diagnostics.filter((d) => d.severity === 'error').length;
-      setStatus(r.ok ? `Compiled ${r.main} with ${r.engine} in ${(r.durationMs / 1000).toFixed(1)} s` : `${errs} error(s) in ${r.main} (${r.engine})`);
-    } catch (e) { setStatus('Compile failed'); toast(e.message, 7000); } finally { state.compiling = false; btn.disabled = false; btn.textContent = 'Compile'; }
+      if (r.cancelled) setStatus('Compile stopped'); else setStatus(r.ok ? `Compiled ${r.main} with ${r.engine} in ${(r.durationMs / 1000).toFixed(1)} s` : `${errs} error(s) in ${r.main} (${r.engine})`);
+    } catch (e) { setStatus('Compile failed'); toast(e.message, 7000); } finally { state.compiling = false; btn.disabled = false; btn.textContent = 'Compile'; $('btnStop').hidden = true; }
   }
   function onCompiledByOther(m) {
     if (m.by && m.by.id === (state.user && state.user.id)) return;
@@ -632,17 +655,34 @@
     if (!$('shareDialog').open) $('shareDialog').showModal();
   }
 
-  // ---------- download ----------
-  async function downloadZip() {
-    if (!window.JSZip) return toast('Zip support could not be loaded.');
-    const exp = await api('GET', `/api/projects/${state.project.id}/export`);
-    const zip = new window.JSZip();
-    exp.files.forEach((f) => zip.file(f.path, typeof f.text === 'string' ? f.text : base64ToBytes(f.base64)));
-    const blob = await zip.generateAsync({ type: 'blob' });
-    const a = el('a', { href: URL.createObjectURL(blob), download: `${exp.name.replace(/[^\w.-]+/g, '_') || 'project'}.zip` });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  // ---------- download, copy, maintenance ----------
+  async function copyProject(id, name) {
+    const n = prompt('Name for the copy:', `${name} (copy)`);
+    if (!n) return;
+    const p = await api('POST', `/api/projects/${id}/copy`, { name: n });
+    toast('Copied. Opening your copy...');
+    location.hash = `#/p/${p.id}`;
   }
+  async function moreAction(kind) {
+    const id = state.project.id;
+    try {
+      if (kind === 'sources') downloadUrl(`/api/projects/${id}/archive.zip`);
+      else if (kind === 'outputs') downloadUrl(`/api/projects/${id}/build/outputs.zip`);
+      else if (kind === 'copy') await copyProject(id, state.project.name);
+      else if (kind === 'clear') {
+        if (state.project.role === 'viewer') return toast('You have view-only access.');
+        if (!confirm('Delete the build cache? The next compile starts from scratch (fixes stale-file problems).')) return;
+        await api('POST', `/api/projects/${id}/clear-cache`, {});
+        clearOutput();
+        toast('Build cache cleared.');
+      }
+    } catch (e) { toast(e.message, 6000); }
+    return undefined;
+  }
+  async function stopCompile() {
+    try { await api('POST', `/api/projects/${state.project.id}/compile/cancel`, {}); } catch (e) { toast(e.message); }
+  }
+  const scheduleAuto = debounce(() => { if ($('autoCompile').checked && !state.compiling && state.project && !$('editorView').hidden) compile(); }, 2500);
 
   // ---------- wiring ----------
   function wire() {
@@ -660,7 +700,13 @@
     document.querySelectorAll('[data-link]').forEach((b) => b.addEventListener('click', async () => { await api('POST', `/api/projects/${state.project.id}/share`, { role: b.dataset.link }); openShare(); }));
     $('btnCompile').addEventListener('click', compile);
     $('btnNewFile').addEventListener('click', newFile);
-    $('btnDownload').addEventListener('click', downloadZip);
+    $('btnStop').addEventListener('click', stopCompile);
+    try { $('autoCompile').checked = localStorage.getItem('texforge.auto') === '1'; } catch (e) { /* ignore */ }
+    $('autoCompile').addEventListener('change', (e) => { try { localStorage.setItem('texforge.auto', e.target.checked ? '1' : '0'); } catch (err) { /* ignore */ } if (e.target.checked) scheduleAuto(); });
+    const more = $('moreMenu');
+    $('btnMore').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); more.style.top = `${r.bottom + 4}px`; more.style.left = `${Math.max(8, r.left - 160)}px`; more.hidden = !more.hidden; e.stopPropagation(); });
+    more.addEventListener('click', (e) => { const k = e.target.dataset && e.target.dataset.more; if (k) moreAction(k); });
+    document.addEventListener('click', () => { more.hidden = true; });
     $('engine').addEventListener('change', async (e) => { try { await api('PATCH', `/api/projects/${state.project.id}`, { engine: e.target.value }); } catch (err) { toast(err.message); } });
     $('mainFile').addEventListener('change', async (e) => { try { await api('PATCH', `/api/projects/${state.project.id}`, { main: e.target.value }); } catch (err) { toast(err.message); } });
     document.querySelectorAll('.tab[data-tab]').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.tab)));
@@ -674,7 +720,7 @@
     const done = (e) => { e.target.value = ''; };
     $('fileInput').addEventListener('change', (e) => guarded(async () => deliverImport(await entriesFromFileList(e.target.files))).then(() => done(e)));
     $('folderInput').addEventListener('change', (e) => guarded(async () => deliverImport(await entriesFromFileList(e.target.files))).then(() => done(e)));
-    $('zipInput').addEventListener('change', (e) => guarded(async () => { const { files, name } = await importZip(e.target.files[0]); await deliverImport(files, name); }).then(() => done(e)));
+    $('zipInput').addEventListener('change', (e) => guarded(async () => uploadZip(e.target.files[0], state.uploadTarget === 'new')).then(() => done(e)));
 
     let depth = 0;
     window.addEventListener('dragenter', (e) => { if (!$('editorView').hidden && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { depth += 1; document.body.classList.add('dragging'); } });
@@ -689,7 +735,7 @@
         const items = [...(dt.items || [])];
         const hasDirs = items.some((i) => i.webkitGetAsEntry && i.webkitGetAsEntry() && i.webkitGetAsEntry().isDirectory);
         const zips = [...dt.files].filter((f) => /\.zip$/i.test(f.name));
-        if (zips.length === 1 && dt.files.length === 1) { const { files, name } = await importZip(zips[0]); return deliverImport(files, name); }
+        if (zips.length === 1 && dt.files.length === 1) return uploadZip(zips[0], false);
         if (hasDirs) return deliverImport(await readDropped(items));
         return deliverImport(await entriesFromFileList(dt.files));
       });

@@ -11,8 +11,11 @@ Lists your projects with your role. **New project** offers blank, template or `.
 
 Engine and main file are project settings: changing them changes them for everyone.
 
+## More menu, Auto-compile, Stop
+**More** has: download project (.zip), download build files (pdf, log, aux, bbl...), make a copy, clear build cache. **Auto-compile** recompiles a few seconds after you or a collaborator stop typing (your choice is remembered). **Stop** appears while a compile runs.
+
 ## Uploading
-Drag files, folders or a `.zip` anywhere on the editor page, or use **Upload**. A zip with one top-level folder is unwrapped. Existing files with the same name are replaced (live text is merged, not clobbered). Missing a template? See [templates.md](templates.md).
+Drag files, folders or a `.zip` anywhere on the editor page, or use **Upload**. Zip files are unpacked by the server (so it works offline and identically from the CLI and VS Code); a zip with one top-level folder is unwrapped. Uploaded PDFs and images can be previewed by clicking them in the file list. See [import-export.md](import-export.md). Existing files with the same name are replaced (live text is merged, not clobbered). Missing a template? See [templates.md](templates.md).
 
 ## Compile
 `Ctrl/Cmd + Enter`. Anyone with access can compile. Errors list the file, line and a hint; click one to jump there. **Log** shows the raw LaTeX log. **Download PDF** saves the result.
@@ -24,7 +27,7 @@ Drag files, folders or a `.zip` anywhere on the editor page, or use **Upload**. 
 **Auto** reads `% !TEX program = xelatex`, then looks at your packages (`fontspec`, `unicode-math`, `polyglossia`, `xeCJK` choose XeLaTeX; `luacode` chooses LuaLaTeX), otherwise pdfLaTeX.
 
 ## Offline use of the editor libraries
-The editor (CodeMirror) and zip support are loaded from a local copy in `public/vendor/` when it exists (the Docker images download it at build time: `npm run vendor`), otherwise from cdnjs. If neither is reachable the page shows a message instead of the editor.
+The editor (CodeMirror) is loaded from a local copy in `public/vendor/` when it exists (the Docker images download it at build time: `npm run vendor`), otherwise from cdnjs. If neither is reachable the page shows a message instead of the editor.
 
 ## Keyboard
 `Ctrl/Cmd + Enter` compile. `Ctrl/Cmd + S` just confirms that changes are saved automatically.

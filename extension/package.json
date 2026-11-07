@@ -81,6 +81,30 @@
       {
         "command": "texforge.showCollaborators",
         "title": "TexForge: Show Collaborators"
+      },
+      {
+        "command": "texforge.importToShared",
+        "title": "TexForge: Upload Folder or Zip as Shared Project"
+      },
+      {
+        "command": "texforge.importFiles",
+        "title": "TexForge: Add Files to Shared Project"
+      },
+      {
+        "command": "texforge.exportProject",
+        "title": "TexForge: Download Project, PDF or Build Files"
+      },
+      {
+        "command": "texforge.copyProject",
+        "title": "TexForge: Make a Copy of Shared Project"
+      },
+      {
+        "command": "texforge.stopCompile",
+        "title": "TexForge: Stop Compile"
+      },
+      {
+        "command": "texforge.clearCache",
+        "title": "TexForge: Clear Server Build Cache"
       }
     ],
     "menus": {
@@ -175,7 +199,7 @@
             "none"
           ],
           "enumDescriptions": [
-            "Use the 'vscode-pdf' extension tab if installed, otherwise your system PDF viewer.",
+            "Shared projects: built-in preview inside VS Code. Local folders: the vscode-pdf tab if installed, otherwise your system PDF app.",
             "Open in a VS Code tab (requires a PDF viewer extension such as tomoki1207.pdf).",
             "Open with your operating system's default PDF app.",
             "Never open the PDF automatically."

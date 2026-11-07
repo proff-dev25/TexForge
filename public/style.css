@@ -148,3 +148,6 @@ select { padding: 5px 6px; border-radius: 6px; border: 1px solid var(--border); 
 .dialog h3 { margin: 16px 0 6px; font-size: 14px; }
 .dialog-actions.left { justify-content: flex-start; gap: 8px; margin: 10px 0; }
 .layout { flex: 1; min-height: 0; }
+
+.asset-pdf { width: 100%; height: 75%; border: 1px solid var(--border); background: #888; }
+.field.check input { margin-right: 4px; }
